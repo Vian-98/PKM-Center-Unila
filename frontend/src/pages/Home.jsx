@@ -1,14 +1,17 @@
 import { useEffect } from 'react'
 import { GlowCard } from '../components/GlowCard'
+import { HeroBrandLogo } from '../components/brand/HeroBrandLogo'
 import { useContent, fallbackNews, useTimeline, usePedoman, formatDate, hideBrokenImage } from '../lib/content'
 
 function HeroSection({ onMulaiAjukan }) {
   return (
     <section className="ref-hero">
       <div className="ref-hero-copy">
-        <p className="ref-badge">PUSAT KREATIVITAS MAHASISWA UNIVERSITAS LAMPUNG</p>
-        <h1>Ide hebat dimulai dari <span className="hl-blue">langkah</span><br /><span className="hl-blue underline-gold">pertama.</span></h1>
-        <p className="ref-sub">Wujudkan gagasan, temukan kolaborator, dan raih prestasi melalui ekosistem PKM terintegrasi berbasis AI.</p>
+        <h1>
+          <span className="hero-title-main">PUSAT KREATIVITAS MAHASISWA</span>
+          <span className="hl-blue underline-gold hero-title-uni">UNIVERSITAS LAMPUNG</span>
+        </h1>
+        <p className="ref-sub">Portal resmi <strong>PKM Center Unila</strong> (PKM Center Lampung) untuk mewujudkan gagasan kreatif mahasiswa Universitas Lampung, membangun tim multidisiplin, dan meraih prestasi PIMNAS lewat ekosistem PKM terintegrasi berbasis AI.</p>
         <div className="ref-cta">
           <button className="btn-primary" type="button" onClick={onMulaiAjukan}>Mulai ajukan proposal <b>&rarr;</b></button>
           <a className="link-more" href="#tentang">Pelajari PKM <b>&rsaquo;</b></a>
@@ -18,22 +21,8 @@ function HeroSection({ onMulaiAjukan }) {
           <p><b>1.248 mahasiswa</b><br />telah bergabung tahun ini</p>
         </div>
       </div>
-      <div className="ref-hero-art" aria-hidden="true">
-        <div className="art-bg" />
-        <div className="art-person"><div className="head" /><div className="body" /><div className="arm" /><div className="laptop"><span>PKM</span></div></div>
-        <div className="card score">
-          <span className="bulb"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/></svg></span>
-          <small>IDEA SCORE</small>
-          <strong>92<small>/100</small></strong>
-          <span className="bar"><i /></span>
-          <em>Sangat potensial untuk dikembangkan</em>
-        </div>
-        <div className="card team">
-          <span className="team-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
-          <div><b>Tim terbaik ditemukan</b><small>98% kecocokan bidang</small></div>
-          <span className="check">OK</span>
-        </div>
-        <span className="deco ai">AI</span>
+      <div className="ref-hero-art">
+        <HeroBrandLogo />
       </div>
     </section>
   )
@@ -62,14 +51,10 @@ function Ecosystem() {
       tagClass: 'gold',
       title: 'Uji kekuatan idemu',
       copy: 'Dapatkan analisis kebaruan, dampak, dan kelayakan ide sebelum menyusun proposal.',
-      link: 'Coba Idea Lab',
-      href: '#idealab',
+      link: 'Coba PKMATE',
+      href: '#pkmate',
+
       dark: true,
-      icon: (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
-        </svg>
-      ),
     },
     {
       tag: 'KOLABORASI MULTIDISIPLIN',
@@ -77,13 +62,8 @@ function Ecosystem() {
       title: 'Temukan tim multidisiplin',
       copy: 'Rekomendasi anggota dengan kompetensi yang saling melengkapi dari seluruh fakultas.',
       link: 'Cari anggota',
-      href: '#caritim',
+      href: '#mahasiswa/caritim',
       dark: false,
-      icon: (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-        </svg>
-      ),
     },
     {
       tag: 'MENTORSHIP TERARAH',
@@ -91,19 +71,14 @@ function Ecosystem() {
       title: 'Terhubung dengan mentor',
       copy: 'Pilih dosen pembimbing berdasarkan bidang riset dan pengalaman PKM.',
       link: 'Lihat pembimbing',
-      href: '#caritim',
+      href: '#mahasiswa/caritim',
       dark: false,
-      icon: (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>
-        </svg>
-      ),
     },
   ]
   return (
     <section className="ref-eco" id="tentang">
       <p className="ref-eyebrow gold">EKOSISTEM TERINTEGRASI</p>
-      <h2>Satu ruang untuk setiap langkah perjalananmu</h2>
+      <h2>Ide hebat dimulai dari <span className="hl-blue">langkah</span> <span className="hl-blue underline-gold">pertama.</span></h2>
       <p className="ref-desc">Teknologi membantu proses, kolaborasi menguatkan ide, dan mentor mengarahkanmu menuju dampak yang nyata.</p>
       <div className="ref-eco-grid">
         {cards.map((c, i) => (
@@ -116,7 +91,6 @@ function Ecosystem() {
           >
             <div className="eco-top">
               {c.tag && <span className={`eco-tag ${c.tagClass || ''}`}>{c.tag}</span>}
-              <span className={`eco-icon ${c.tagClass || ''}`} aria-hidden="true">{c.icon}</span>
             </div>
             <h3>{c.title}</h3>
             <p>{c.copy}</p>
@@ -191,6 +165,47 @@ function NewsPreview() {
   )
 }
 
+const FAQ_ITEMS = [
+  {
+    q: 'Apa itu PKM Center Unila (PKM Center Lampung)?',
+    a: 'PKM Center Unila adalah Pusat Kreativitas Mahasiswa Universitas Lampung yang menjadi ekosistem terintegrasi bagi mahasiswa di Lampung untuk menguji gagasan, membentuk tim multidisiplin, mencari dosen pembimbing, dan menyiapkan proposal Program Kreativitas Mahasiswa (PKM) menuju pendanaan dan PIMNAS.',
+  },
+  {
+    q: 'Bagaimana cara mengajukan proposal PKM Unila di portal ini?',
+    a: 'Mahasiswa Universitas Lampung dapat mendaftar atau masuk menggunakan akun terverifikasi, menguji kekuatan gagasan melalui fitur PKMATE berbasis AI, melengkapi tim beranggotakan 3–5 mahasiswa lintas program studi, memilih dosen pembimbing, lalu mengunggah proposal PKM sesuai jadwal seleksi internal.',
+  },
+  {
+    q: 'Apa saja skema PKM yang didampingi oleh PKM Center Universitas Lampung?',
+    a: 'PKM Center Unila mendampingi seluruh 10 skema PKM resmi Belmawa/SIMBELMAWA: PKM-RE (Riset Eksakta), PKM-RSH (Riset Sosial Humaniora), PKM-K (Kewirausahaan), PKM-PM (Pengabdian kepada Masyarakat), PKM-PI (Penerapan Iptek), PKM-KC (Karsa Cipta), PKM-KI (Karya Inovatif), PKM-VGK (Video Gagasan Konstruktif), PKM-GFT (Gagasan Futuristik Tertulis), dan PKM-AI (Artikel Ilmiah).',
+  },
+  {
+    q: 'Apa fungsi fitur PKMATE AI di PKM Center Unila?',
+    a: 'PKMATE adalah asisten berbasis kecerdasan buatan (AI) di PKM Center Unila untuk menganalisis kebaruan ide, tingkat dampak, ketepatan pemilihan skema PKM, serta mengecek kesesuaian format proposal sebelum dinilai oleh reviewer internal.',
+  },
+  {
+    q: 'Di mana lokasi dan kontak resmi PKM Center Lampung?',
+    a: 'Sekretariat PKM Center Universitas Lampung berlokasi di Gedung Rektorat Unila, Jl. Prof. Dr. Soemantri Brojonegoro No. 1, Gedong Meneng, Bandar Lampung 35145, email pkmcenter@unila.ac.id, atau Instagram @pkmcenter.unila.',
+  },
+]
+
+function FaqSection() {
+  return (
+    <section className="ref-faq" id="faq" aria-labelledby="faq-heading">
+      <p className="ref-eyebrow gold">INFORMASI &amp; TANYA JAWAB</p>
+      <h2 id="faq-heading">Seputar <span className="hl-blue">PKM Center</span> <span className="hl-blue underline-gold">Unila.</span></h2>
+      <p className="ref-desc">Jawaban ringkas seputar Program Kreativitas Mahasiswa (PKM) Universitas Lampung, layanan pendampingan, dan alur seleksi internal.</p>
+      <div className="faq-list">
+        {FAQ_ITEMS.map((item) => (
+          <details className="faq-item" key={item.q}>
+            <summary>{item.q}</summary>
+            <p>{item.a}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function PanduanBanner() {
   const pedoman = usePedoman()
   const latest = [...pedoman].sort((a, b) => b.year - a.year)[0]
@@ -225,7 +240,7 @@ export function Home({ anchor = 'beranda', user, onLogin }) {
       return
     }
     if (user.role === 'mahasiswa') {
-      window.location.hash = '#ajukan-proposal'
+      window.location.hash = '#mahasiswa/ajukan-proposal'
     } else {
       window.location.hash = '#kontak'
     }
@@ -240,6 +255,7 @@ export function Home({ anchor = 'beranda', user, onLogin }) {
       <Ecosystem />
       <Timeline />
       <NewsPreview />
+      <FaqSection />
       <PanduanBanner />
     </main>
   )

@@ -1,5 +1,7 @@
 import React, { useState } from 'react'
+import { BrandLockup } from './brand/BrandLockup'
 import {
+  Lightbulb,
   LayoutDashboard,
   FilePlus,
   ClipboardList,
@@ -14,62 +16,64 @@ import {
   Home,
   BookOpen,
   ArrowLeftRight,
-  User,
   Menu,
   ChevronRight,
+  ShieldCheck,
+  UserCheck,
 } from 'lucide-react'
+import { IDEA_SELECTION_ENABLED } from '../lib/features'
 
-export function DesktopSidebarLayout({ user, active, onLogout, onSwitchRole, onOpenProfile, children }) {
+export function DesktopSidebarLayout({ user, active, routePrefix, onLogout, onSwitchRole, onOpenProfile, children }) {
   const [collapsed, setCollapsed] = useState(false)
+
+  // routePrefix = 'mahasiswa' | 'dosen' | 'reviewer' | 'admin' | 'admin-akun' | 'admin_akun'
+  const prefix = routePrefix || user?.role || 'mahasiswa'
 
   const getSidebarLinks = () => {
     if (!user) {
       return [
         { label: 'Beranda Utama', href: '#beranda', icon: <Home size={17} /> },
         { label: 'Panduan PKM', href: '#pedoman', icon: <BookOpen size={17} /> },
-        { label: 'Cek Status', href: '#cek-status', icon: <Search size={17} /> },
       ]
     }
     switch (user.role) {
       case 'dosen':
         return [
           { label: 'Dashboard Bimbingan', href: '#dosen', icon: <GraduationCap size={17} /> },
-          { label: 'Pesan & Catatan', href: '#pesan', icon: <MessageSquare size={17} /> },
-          { label: 'Profil Saya', href: '#profil', icon: <User size={17} /> },
-          { label: 'Buku Panduan', href: '#pedoman/sidebar', icon: <BookOpen size={17} /> },
-          { label: 'Portal Utama', href: '#beranda', icon: <Home size={17} /> },
+          { label: 'Pesan & Catatan', href: '#dosen/pesan', icon: <MessageSquare size={17} /> },
+          { label: 'Buku Panduan', href: '#pedoman', icon: <BookOpen size={17} /> },
         ]
       case 'reviewer':
         return [
           { label: 'Antrean Penilaian', href: '#reviewer', icon: <Scale size={17} /> },
-          { label: 'Pesan & Feedback', href: '#pesan', icon: <MessageSquare size={17} /> },
-          { label: 'Profil Saya', href: '#profil', icon: <User size={17} /> },
-          { label: 'Buku Panduan', href: '#pedoman/sidebar', icon: <BookOpen size={17} /> },
-          { label: 'Portal Utama', href: '#beranda', icon: <Home size={17} /> },
+          { label: 'Pesan & Feedback', href: '#reviewer/pesan', icon: <MessageSquare size={17} /> },
+          { label: 'Buku Panduan', href: '#pedoman', icon: <BookOpen size={17} /> },
+        ]
+      case 'admin_akun':
+        return [
+          { label: 'Verifikasi Akun KTM', href: '#admin-akun', icon: <UserCheck size={17} /> },
+          { label: 'Pusat Pesan', href: '#admin-akun/pesan', icon: <MessageSquare size={17} /> },
+          { label: 'Buku Panduan', href: '#pedoman', icon: <BookOpen size={17} /> },
         ]
       case 'admin':
         return [
           { label: 'Kelola Data', href: '#admin', icon: <FolderCog size={17} /> },
+          { label: 'Verifikasi KTM (Admin Akun)', href: '#admin-akun', icon: <UserCheck size={17} /> },
           { label: 'Portal Dosen', href: '#dosen', icon: <GraduationCap size={17} /> },
           { label: 'Portal Reviewer', href: '#reviewer', icon: <Scale size={17} /> },
-          { label: 'Pusat Pesan', href: '#pesan', icon: <MessageSquare size={17} /> },
-          { label: 'Profil Saya', href: '#profil', icon: <User size={17} /> },
-          { label: 'Portal Utama', href: '#beranda', icon: <Home size={17} /> },
+          { label: 'Pusat Pesan', href: '#admin/pesan', icon: <MessageSquare size={17} /> },
         ]
       case 'mahasiswa':
       default:
         return [
           { label: 'Dashboard', href: '#mahasiswa', icon: <LayoutDashboard size={17} /> },
-          { label: 'Ajukan Proposal', href: '#ajukan-proposal', icon: <FilePlus size={17} /> },
-          { label: 'Logbook Digital', href: '#logbook', icon: <ClipboardList size={17} /> },
-          { label: 'Manajemen Tim', href: '#tim', icon: <Users size={17} /> },
-          { label: 'Cari Tim & Dosen', href: '#caritim', icon: <Users size={17} /> },
-          { label: 'Idea Lab (AI)', href: '#idealab', icon: <Sparkles size={17} /> },
-          { label: 'Lacak Proposal', href: '#cek-status', icon: <Search size={17} /> },
-          { label: 'Pesan & Konsultasi', href: '#pesan', icon: <MessageSquare size={17} /> },
-          { label: 'Profil Saya', href: '#profil', icon: <User size={17} /> },
-          { label: 'Panduan PKM', href: '#pedoman/sidebar', icon: <BookOpen size={17} /> },
-          { label: 'Website Utama', href: '#beranda', icon: <Home size={17} /> },
+          ...(IDEA_SELECTION_ENABLED ? [{ label: 'Ajukan Ide', href: '#mahasiswa/ajukan-ide', icon: <Lightbulb size={17} /> }] : []),
+          { label: 'Ajukan Proposal', href: '#mahasiswa/ajukan-proposal', icon: <FilePlus size={17} /> },
+          { label: 'Logbook Digital', href: '#mahasiswa/logbook', icon: <ClipboardList size={17} /> },
+          { label: 'Manajemen & Cari Tim', href: '#mahasiswa/tim', icon: <Users size={17} /> },
+          { label: 'PKMATE (AI)', href: '#mahasiswa/pkmate', icon: <Sparkles size={17} /> },
+          { label: 'Lacak Proposal', href: '#mahasiswa/cek-status', icon: <Search size={17} /> },
+          { label: 'Pesan & Konsultasi', href: '#mahasiswa/pesan', icon: <MessageSquare size={17} /> },
         ]
     }
   }
@@ -87,12 +91,20 @@ export function DesktopSidebarLayout({ user, active, onLogout, onSwitchRole, onO
   let switchLabel = 'Ganti Peran'
 
   if (user?.role === 'admin') {
-    if (roles.includes('dosen')) {
+    if (roles.includes('admin_akun')) {
+      switchTarget = 'admin_akun'
+      switchLabel = 'Ganti ke Admin Akun'
+    } else if (roles.includes('dosen')) {
       switchTarget = 'dosen'
       switchLabel = 'Ganti ke Dosen'
     } else if (roles.includes('reviewer')) {
       switchTarget = 'reviewer'
       switchLabel = 'Ganti ke Reviewer'
+    }
+  } else if (user?.role === 'admin_akun') {
+    if (roles.includes('admin')) {
+      switchTarget = 'admin'
+      switchLabel = 'Kembali ke Panel Admin'
     }
   } else if (user?.role === 'dosen') {
     if (roles.includes('admin')) {
@@ -118,6 +130,7 @@ export function DesktopSidebarLayout({ user, active, onLogout, onSwitchRole, onO
     dosen: 'Portal Dosen Pembimbing',
     reviewer: 'Portal Reviewer PKM',
     admin: 'Portal Administrator',
+    admin_akun: 'Portal Admin Akun PKM',
     mahasiswa: 'Portal Mahasiswa PKM',
   }[user?.role] ?? 'Portal PKM Center'
 
@@ -125,15 +138,24 @@ export function DesktopSidebarLayout({ user, active, onLogout, onSwitchRole, onO
     dosen: 'Dosen Pembimbing',
     reviewer: 'Reviewer PKM',
     admin: 'Administrator',
+    admin_akun: 'Admin Akun',
     mahasiswa: 'Mahasiswa PKM',
   }[user?.role] ?? 'Pengguna'
 
+  // Mencocokkan active state berdasarkan sub-route di hash baru
   const isActive = (href) => {
-    const key = href.replace('#', '')
-    if (key === active) return true
-    if (key === `${active}/sidebar`) return true
-    if (key === 'ajukan-proposal' && active === 'ajukanproposal') return true
-    if (key === 'cek-status' && active === 'cekstatus') return true
+    const currentHash = window.location.hash || '#beranda'
+    // Exact match
+    if (`#${active}` === href || currentHash === href) return true
+    // Match sub-route key (e.g. active='ajukan-proposal' matches href='#mahasiswa/ajukan-proposal')
+    const hrefParts = href.replace('#', '').split('/')
+    const subKey = hrefParts.length > 1 ? hrefParts[1] : hrefParts[0]
+    if (subKey === active) return true
+    // Alias matches
+    if (subKey === 'pkmate' && active === 'idealab') return true
+    if (subKey === 'idealab' && active === 'pkmate') return true
+    if (subKey === 'tim' && (active === 'caritim' || active === 'lowongan')) return true
+    if (subKey === 'caritim' && active === 'tim') return true
     return false
   }
 
@@ -145,16 +167,7 @@ export function DesktopSidebarLayout({ user, active, onLogout, onSwitchRole, onO
 
         {/* Brand */}
         <div className="bo-brand">
-          <a href="#beranda" className="bo-brand-inner" title="PKM Center Universitas Lampung">
-            <div className="bo-brand-logos">
-              <img src="/Logo-2016-Unila.png" alt="Unila" />
-              <img src="/logo-pkm-center.png" alt="PKM" />
-            </div>
-            <div className="bo-brand-text">
-              <span className="bo-brand-name">PKM CENTER</span>
-              <span className="bo-brand-sub">UNIVERSITAS LAMPUNG</span>
-            </div>
-          </a>
+          <BrandLockup variant="sidebar" />
         </div>
 
         {/* Section label */}
@@ -231,9 +244,9 @@ export function DesktopSidebarLayout({ user, active, onLogout, onSwitchRole, onO
             <span className="bo-topbar-title">{portalLabel}</span>
           </div>
 
-          {/* Right: switch + user pill + logout */}
-          <div className="bo-topbar-right">
-            {canSwitch && (
+          {/* Right: switch role (hanya jika pengguna memiliki multi-peran) */}
+          {canSwitch && (
+            <div className="bo-topbar-right">
               <button
                 className="bo-topbar-switch"
                 onClick={() => onSwitchRole(switchTarget)}
@@ -241,22 +254,8 @@ export function DesktopSidebarLayout({ user, active, onLogout, onSwitchRole, onO
                 <ArrowLeftRight size={13} />
                 <span>{switchLabel}</span>
               </button>
-            )}
-
-            {user && (
-              <button className="bo-topbar-user" onClick={onOpenProfile}>
-                <div className="bo-topbar-avatar">{initials}</div>
-                <div className="bo-topbar-user-text">
-                  <span className="bo-topbar-name">{user.name}</span>
-                  <span className="bo-topbar-role">{roleLabel}</span>
-                </div>
-              </button>
-            )}
-
-            <button className="bo-topbar-logout" onClick={onLogout} title="Keluar">
-              <LogOut size={15} />
-            </button>
-          </div>
+            </div>
+          )}
         </header>
 
         {/* Page content */}

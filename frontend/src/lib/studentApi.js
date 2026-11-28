@@ -1,6 +1,7 @@
 import { api } from './content'
+import { getAuthToken } from './authSession'
 
-// Helper bersama untuk modul Portal Mahasiswa (Anggota 2 — Favian).
+// Helper bersama untuk modul Portal Mahasiswa (Anggota 2: Favian).
 
 // apiOrigin adalah origin backend tanpa suffix "/api" (untuk berkas statis).
 export const apiOrigin = api.replace(/\/api\/?$/, '')
@@ -14,7 +15,7 @@ export function resolveAssetUrl(url) {
 }
 
 export function getToken() {
-  return localStorage.getItem('pkm_token')
+  return getAuthToken()
 }
 
 // authFetch mengirim permintaan ke backend dengan token JWT bila tersedia.
@@ -109,3 +110,22 @@ export function formatDateTimeID(value) {
     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
   })
 }
+
+export async function getTeamInvitations() {
+  return authFetch('/student/invitations')
+}
+
+export async function sendTeamInvitation(payload) {
+  return authFetch('/student/invitations', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+}
+
+export async function respondTeamInvitation(id, action) {
+  return authFetch(`/student/invitations/${id}/respond`, {
+    method: 'POST',
+    body: JSON.stringify({ action })
+  })
+}
+

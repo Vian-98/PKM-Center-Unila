@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -64,11 +65,18 @@ func main() {
 	contact := handlers.ContactHandler{DB: db}
 	dosen := handlers.DosenHandler{DB: db}
 	reviewer := handlers.ReviewerHandler{DB: db}
+	periods := handlers.PeriodHandler{DB: db}
 	msgFeedback := handlers.MessageFeedbackHandler{DB: db}
 	student := handlers.StudentHandler{DB: db}
+	ai := handlers.AIHandler{DB: db}
+	idea := handlers.IdeaHandler{DB: db}
 
 	api := r.Group("/api")
 	api.POST("/auth/login", auth.Login)
+	api.POST("/auth/logout", auth.Logout)
+	api.GET("/auth/logout", auth.Logout)
+	api.POST("/auth/register", auth.RegisterStudent)
+	api.POST("/auth/upload-ktm", auth.UploadKTM)
 	api.GET("/auth/me", middleware.RequireAuth(secret), auth.Me)
 	api.POST("/auth/switch-role", middleware.RequireAuth(secret), auth.SwitchRole)
 	api.PUT("/auth/profile", middleware.RequireAuth(secret), auth.UpdateProfile)
@@ -79,7 +87,21 @@ func main() {
 	api.GET("/portfolio", portfolio.List)
 	api.GET("/stats", stats.List)
 	api.GET("/contact", contact.Get)
+	api.GET("/fields", idea.ListFields) // daftar bidang baku (form ide, proposal, admin)
 	api.POST("/feedback", feedback.Create)
+
+	// --- Modul Admin Akun (Verifikasi KTM & Manajemen Akun Mahasiswa) ---
+	adminAkunGroup := api.Group("/admin-akun", middleware.RequireAuth(secret, "admin_akun", "admin"))
+	adminAkunGroup.GET("/students", auth.ListStudentsForVerification)
+	adminAkunGroup.PUT("/students/:id/status", auth.UpdateStudentStatus)
+	adminAkunGroup.DELETE("/students/:id", auth.DeleteStudentAccount)
+
+	// --- Modul Idea Lab & AI Assistant (9Router Gateway) ---
+	api.POST("/ai/brainstorm", middleware.OptionalAuth(secret), ai.Brainstorm)
+	api.GET("/ai/status", ai.GetStatus)
+	api.GET("/ai/history", middleware.OptionalAuth(secret), ai.GetHistory)
+	api.DELETE("/ai/history", middleware.OptionalAuth(secret), ai.ClearHistory)
+
 
 	// --- Modul Dosen Pembimbing ---
 	dosenGroup := api.Group("/dosen", middleware.RequireAuth(secret, "dosen", "admin"))
@@ -95,34 +117,49 @@ func main() {
 	// --- Modul Reviewer ---
 	reviewerGroup := api.Group("/reviewer", middleware.RequireAuth(secret, "reviewer", "admin"))
 	reviewerGroup.GET("/overview", reviewer.GetOverview)
+	reviewerGroup.GET("/fields", idea.ReviewerFields)
+	reviewerGroup.GET("/ideas", idea.ReviewerList)
+	reviewerGroup.POST("/ideas/:id/decision", idea.ReviewerDecide)
 	reviewerGroup.GET("/assignments", reviewer.GetAssignments)
 	reviewerGroup.GET("/assignments/:id", reviewer.GetAssignmentDetail)
 	reviewerGroup.POST("/assignments/:id/save", reviewer.SaveReview)
 	reviewerGroup.POST("/assignments/:id/submit", reviewer.SubmitReview)
+	reviewerGroup.POST("/assignments/:id/ai-check", reviewer.CheckFormatAI)
+	reviewerGroup.GET("/assignments/:id/ai-check", reviewer.CheckFormatAI)
 
 	// --- Modul Pesan & Feedback ---
 	authGroup := api.Group("", middleware.RequireAuth(secret))
+	authGroup.GET("/messages/contacts", msgFeedback.GetContacts)
 	authGroup.GET("/messages/conversations", msgFeedback.GetConversations)
 	authGroup.GET("/messages/thread/:contactId", msgFeedback.GetThread)
+	authGroup.DELETE("/messages/thread/:contactId", msgFeedback.HideThread)
 	authGroup.POST("/messages/send", msgFeedback.SendMessage)
 	authGroup.GET("/feedback/proposal/:proposalId", msgFeedback.GetProposalFeedback)
 	authGroup.POST("/feedback/proposal/:proposalId", msgFeedback.CreateProposalFeedback)
 
-	// --- Modul Portal Mahasiswa (Anggota 2 — Favian) ---
+	// --- Modul Portal Mahasiswa (Anggota 2: Favian) ---
 	api.GET("/proposals/track", student.TrackProposal) // publik: lacak status via NPM
+	api.GET("/students", student.GetStudents)          // publik: direktori mahasiswa terdaftar di database
 	studentGroup := api.Group("/student", middleware.RequireAuth(secret, "mahasiswa", "admin"))
 	studentGroup.GET("/dashboard", student.GetDashboard)
+	studentGroup.GET("/ideas", idea.StudentList)
+	studentGroup.POST("/ideas", idea.StudentSubmit)
+	studentGroup.PUT("/ideas/:id", idea.StudentUpdate)
 	studentGroup.GET("/schemes", student.GetSchemes)
 	studentGroup.GET("/supervisors", student.GetSupervisors)
 	studentGroup.GET("/students", student.GetStudents)
 	studentGroup.POST("/proposals", student.CreateProposal)
 	studentGroup.GET("/proposals/:id", student.GetProposalDetail)
+	studentGroup.DELETE("/proposals/:id", student.DeleteProposal)
 	studentGroup.POST("/proposals/upload", student.UploadProposalDocument)
 	studentGroup.POST("/upload", student.UploadStudentFile)
 	studentGroup.GET("/notifications", student.GetNotifications)
 	studentGroup.POST("/notifications/read", student.MarkNotificationsRead)
 	studentGroup.GET("/logbook", student.GetLogbook)
 	studentGroup.POST("/logbook", student.CreateLogbook)
+	studentGroup.GET("/invitations", student.GetTeamInvitations)
+	studentGroup.POST("/invitations", student.SendTeamInvitation)
+	studentGroup.POST("/invitations/:id/respond", student.RespondTeamInvitation)
 
 	// --- Modul Admin ---
 	admin := api.Group("/admin", middleware.RequireAuth(secret, "admin"))
@@ -149,8 +186,16 @@ func main() {
 	admin.GET("/stats", stats.List)
 	admin.GET("/contact", contact.Get)
 	admin.PUT("/contact", contact.Update)
+	admin.GET("/ai/overview", ai.AdminOverview)
+	admin.GET("/reviewers", idea.AdminListReviewers)
+	admin.PUT("/reviewers/:id/fields", idea.AdminSetReviewerFields)
+	admin.GET("/periods", periods.List)
+	admin.POST("/periods", periods.Create)
+	admin.PUT("/periods/:id", periods.Update)
+	admin.DELETE("/periods/:id", periods.Delete)
 	r.Run(":" + config.Env("PORT", "8080"))
 }
+
 
 type seedContentItem struct {
 	Type, Title, Category, Description, Body, MediaURL, ThumbnailURL, Color string
@@ -269,25 +314,35 @@ func seedContent(db *gorm.DB) {
 
 // seedUsers membuat akun demo pada skema v2 (users + user_roles + profil).
 func seedUsers(db *gorm.DB) {
-	accounts := []struct{ Name, Email, Password, Role string }{
-		{"Admin PKM", "admin@pkm.unila.ac.id", "admin123", "admin"},
-		{"Nadia Mahasiswa", "mahasiswa@pkm.unila.ac.id", "mahasiswa123", "mahasiswa"},
-		{"Favian Rifqi Pratama", "favian@student.unila.ac.id", "mhs12345", "mahasiswa"},
-		{"Ahmad Fauzi", "ahmad.fauzi@student.unila.ac.id", "mhs12345", "mahasiswa"},
-		{"Siti Nurhaliza", "siti.nurhaliza@student.unila.ac.id", "mhs12345", "mahasiswa"},
-		{"Rizky Ramadhan", "rizky.ramadhan@student.unila.ac.id", "mhs12345", "mahasiswa"},
-		{"Aulia Rahma Putri", "aulia.rahma@student.unila.ac.id", "mhs12345", "mahasiswa"},
-		{"Bima Sakti", "bima.sakti@student.unila.ac.id", "mhs12345", "mahasiswa"},
-		{"Dr. Budi Dosen", "dosen@pkm.unila.ac.id", "dosen123", "dosen"},
-		{"Dr. Hendri Reviewer", "reviewer@pkm.unila.ac.id", "reviewer123", "reviewer"},
-		{"Dr. Ir. Sri Mulyani, M.T.", "dosen.reviewer@pkm.unila.ac.id", "dosen123", "dosen"},
+	accounts := []struct{ Name, Email, Password, Role, Status string }{
+		{"Admin PKM", "admin@pkm.unila.ac.id", "admin123", "admin", "active"},
+		{"Admin Akun PKM", "admin.akun@pkm.unila.ac.id", "adminakun123", "admin_akun", "active"},
+		{"Nadia Mahasiswa", "mahasiswa@pkm.unila.ac.id", "mahasiswa123", "mahasiswa", "active"},
+		{"Favian Pratama (Mahasiswa 1)", "mhs1@pkm.unila.ac.id", "mahasiswa123", "mahasiswa", "active"},
+		{"Ahmad Fauzi (Mahasiswa 2)", "mhs2@pkm.unila.ac.id", "mahasiswa123", "mahasiswa", "active"},
+		{"Siti Nurhaliza (Mahasiswa 3)", "mhs3@pkm.unila.ac.id", "mahasiswa123", "mahasiswa", "active"},
+		{"Favian Rifqi Pratama", "favian@student.unila.ac.id", "mhs12345", "mahasiswa", "active"},
+		{"Ahmad Fauzi", "ahmad.fauzi@student.unila.ac.id", "mhs12345", "mahasiswa", "active"},
+		{"Siti Nurhaliza", "siti.nurhaliza@student.unila.ac.id", "mhs12345", "mahasiswa", "active"},
+		{"Rizky Ramadhan", "rizky.ramadhan@student.unila.ac.id", "mhs12345", "mahasiswa", "active"},
+		{"Aulia Rahma Putri", "aulia.rahma@student.unila.ac.id", "mhs12345", "mahasiswa", "active"},
+		{"Bima Sakti", "bima.sakti@student.unila.ac.id", "mhs12345", "mahasiswa", "active"},
+		{"Dimas Aditya (Menunggu ACC)", "dimas.aditya@student.unila.ac.id", "mhs12345", "mahasiswa", "pending"},
+		{"Riko Prasetyo (Ditolak)", "riko.prasetyo@student.unila.ac.id", "mhs12345", "mahasiswa", "rejected"},
+		{"Dr. Budi Dosen", "dosen@pkm.unila.ac.id", "dosen123", "dosen", "active"},
+		{"Dr. Hendri Reviewer", "reviewer@pkm.unila.ac.id", "reviewer123", "reviewer", "active"},
+		{"Dr. Ir. Sri Mulyani, M.T.", "dosen.reviewer@pkm.unila.ac.id", "dosen123", "dosen", "active"},
 	}
 	for _, account := range accounts {
 		var user models.User
 		err := db.Where("email = ?", account.Email).First(&user).Error
 		if err == gorm.ErrRecordNotFound {
 			hash, _ := bcrypt.GenerateFromPassword([]byte(account.Password), bcrypt.DefaultCost)
-			user = models.User{ID: newUUID(), Email: account.Email, PasswordHash: string(hash), FullName: account.Name, AccountStatus: "active", AuthProvider: "local"}
+			userStatus := "active"
+			if account.Status != "" {
+				userStatus = account.Status
+			}
+			user = models.User{ID: newUUID(), Email: account.Email, PasswordHash: string(hash), FullName: account.Name, AccountStatus: userStatus, AuthProvider: "local"}
 			if err := db.Create(&user).Error; err != nil {
 				log.Printf("seed user %s gagal: %v", account.Email, err)
 				continue
@@ -316,23 +371,28 @@ func seedUsers(db *gorm.DB) {
 		case "mahasiswa":
 			var sp models.StudentProfile
 			if db.Where("user_id = ?", user.ID).First(&sp).Error == gorm.ErrRecordNotFound {
+				defaultKtm := "https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=800&q=80"
 				switch account.Email {
 				case "mahasiswa@pkm.unila.ac.id":
-					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2117051001", Faculty: "Fakultas Teknik", Department: "Teknik Elektro", StudyProgram: "Teknik Elektro", EntryYear: 2021, GPA: 3.72, AcademicStatus: "active", Biography: "Mahasiswa aktif Universitas Lampung."})
-				case "favian@student.unila.ac.id":
-					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2217051020", Faculty: "FMIPA", Department: "Ilmu Komputer", StudyProgram: "S1 Ilmu Komputer", EntryYear: 2022, GPA: 3.85, AcademicStatus: "active", Biography: "Fokus riset AI & Computer Vision."})
-				case "ahmad.fauzi@student.unila.ac.id":
-					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2215061034", Faculty: "Fakultas Teknik", Department: "Teknik Informatika", StudyProgram: "S1 Teknik Informatika", EntryYear: 2022, GPA: 3.68, AcademicStatus: "active", Biography: "Pengembang Web & Mobile IoT."})
-				case "siti.nurhaliza@student.unila.ac.id":
-					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2114131012", Faculty: "Fakultas Pertanian", Department: "Agribisnis", StudyProgram: "S1 Agribisnis", EntryYear: 2021, GPA: 3.79, AcademicStatus: "active", Biography: "Riset Sosial Humaniora & Agribisnis."})
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2117051001", Faculty: "Fakultas Teknik", Department: "Teknik Elektro", StudyProgram: "Teknik Elektro", EntryYear: 2021, GPA: 3.72, AcademicStatus: "active", Biography: "Mahasiswa aktif Universitas Lampung.", KtmURL: defaultKtm})
+				case "mhs1@pkm.unila.ac.id", "favian@student.unila.ac.id":
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2217051020", Faculty: "FMIPA", Department: "Ilmu Komputer", StudyProgram: "S1 Ilmu Komputer", EntryYear: 2022, GPA: 3.85, AcademicStatus: "active", Biography: "Fokus riset AI & Computer Vision.", KtmURL: defaultKtm})
+				case "mhs2@pkm.unila.ac.id", "ahmad.fauzi@student.unila.ac.id":
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2215061034", Faculty: "Fakultas Teknik", Department: "Teknik Informatika", StudyProgram: "S1 Teknik Informatika", EntryYear: 2022, GPA: 3.68, AcademicStatus: "active", Biography: "Pengembang Web & Mobile IoT.", KtmURL: defaultKtm})
+				case "mhs3@pkm.unila.ac.id", "siti.nurhaliza@student.unila.ac.id":
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2114131012", Faculty: "Fakultas Pertanian", Department: "Agribisnis", StudyProgram: "S1 Agribisnis", EntryYear: 2021, GPA: 3.79, AcademicStatus: "active", Biography: "Riset Sosial Humaniora & Agribisnis.", KtmURL: defaultKtm})
+				case "dimas.aditya@student.unila.ac.id":
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2317051088", Faculty: "FMIPA", Department: "Ilmu Komputer", StudyProgram: "S1 Ilmu Komputer", EntryYear: 2023, GPA: 3.60, AcademicStatus: "active", Biography: "Pendaftar baru menunggu verifikasi KTM.", KtmURL: "https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&w=800&q=80"})
+				case "riko.prasetyo@student.unila.ac.id":
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2315061099", Faculty: "Fakultas Teknik", Department: "Teknik Mesin", StudyProgram: "S1 Teknik Mesin", EntryYear: 2023, GPA: 3.40, AcademicStatus: "active", Biography: "Pendaftaran ditolak karena berkas buram.", KtmURL: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80", RejectionReason: "Foto KTM buram dan nomor pokok mahasiswa tidak terbaca jelas."})
 				case "rizky.ramadhan@student.unila.ac.id":
-					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2211011045", Faculty: "FEB", Department: "Manajemen", StudyProgram: "S1 Manajemen Bisnis", EntryYear: 2022, GPA: 3.65, AcademicStatus: "active", Biography: "Peminat PKM-K dan Analisis Pasar."})
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2211011045", Faculty: "FEB", Department: "Manajemen", StudyProgram: "S1 Manajemen Bisnis", EntryYear: 2022, GPA: 3.65, AcademicStatus: "active", Biography: "Peminat PKM-K dan Analisis Pasar.", KtmURL: defaultKtm})
 				case "aulia.rahma@student.unila.ac.id":
-					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2318011008", Faculty: "Fakultas Kedokteran", Department: "Pendidikan Dokter", StudyProgram: "S1 Pendidikan Dokter", EntryYear: 2023, GPA: 3.88, AcademicStatus: "active", Biography: "Riset Biomedis dan Kesehatan Tropis."})
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2318011008", Faculty: "Fakultas Kedokteran", Department: "Pendidikan Dokter", StudyProgram: "S1 Pendidikan Dokter", EntryYear: 2023, GPA: 3.88, AcademicStatus: "active", Biography: "Riset Biomedis dan Kesehatan Tropis.", KtmURL: defaultKtm})
 				case "bima.sakti@student.unila.ac.id":
-					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2216031022", Faculty: "FISIP", Department: "Ilmu Komunikasi", StudyProgram: "S1 Ilmu Komunikasi", EntryYear: 2022, GPA: 3.70, AcademicStatus: "active", Biography: "Komunikasi Publik dan Kampanye Kreatif."})
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2216031022", Faculty: "FISIP", Department: "Ilmu Komunikasi", StudyProgram: "S1 Ilmu Komunikasi", EntryYear: 2022, GPA: 3.70, AcademicStatus: "active", Biography: "Komunikasi Publik dan Kampanye Kreatif.", KtmURL: defaultKtm})
 				default:
-					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2317051099", Faculty: "Universitas Lampung", Department: "Umum", StudyProgram: "S1 Reguler", EntryYear: 2023, GPA: 3.50, AcademicStatus: "active", Biography: "Mahasiswa aktif."})
+					db.Create(&models.StudentProfile{UserID: user.ID, StudentNumber: "2317051099", Faculty: "Universitas Lampung", Department: "Umum", StudyProgram: "S1 Reguler", EntryYear: 2023, GPA: 3.50, AcademicStatus: "active", Biography: "Mahasiswa aktif.", KtmURL: defaultKtm})
 				}
 			}
 		case "dosen":
@@ -368,34 +428,40 @@ func seedInfo(db *gorm.DB) {
 		Stage, Label, Note string
 	}{
 		// 2026
-		{2026, 1, "Sosialisasi & orientasi skema", "Januari — Februari 2026", "Pengenalan skema PKM dan sesi tanya jawab bagi calon pengusul."},
-		{2026, 2, "Pendampingan penyusunan proposal", "Februari — Maret 2026", "Kelas intensif, klinik proposal, dan konsultasi per kelompok."},
+		{2026, 1, "Sosialisasi & orientasi skema", "Januari - Februari 2026", "Pengenalan skema PKM dan sesi tanya jawab bagi calon pengusul."},
+		{2026, 2, "Pendampingan penyusunan proposal", "Februari - Maret 2026", "Kelas intensif, klinik proposal, dan konsultasi per kelompok."},
 		{2026, 3, "Pengusulan proposal (submit)", "Akhir Maret 2026", "Pengajuan proposal melalui sistem SIMBELMAWA."},
 		{2026, 4, "Review & penilaian proposal", "April 2026", "Penilaian oleh reviewer internal dan tingkat nasional."},
 		{2026, 5, "Penetapan proposal didanai", "Mei 2026", "Pengumuman proposal yang lolos pendanaan."},
-		{2026, 6, "Pelaksanaan & monitoring", "Juni — Oktober 2026", "Pelaksanaan kegiatan, monitoring, dan pelaporan kemajuan."},
+		{2026, 6, "Pelaksanaan & monitoring", "Juni - Oktober 2026", "Pelaksanaan kegiatan, monitoring, dan pelaporan kemajuan."},
 		{2026, 7, "PIMNAS", "November 2026", "Pekan Ilmiah Mahasiswa Nasional."},
 		// 2025
 		{2025, 1, "Sosialisasi & orientasi skema", "Januari 2025", "Pengenalan skema PKM dan sesi tanya jawab bagi calon pengusul."},
-		{2025, 2, "Pendampingan penyusunan proposal", "Januari — Februari 2025", "Kelas intensif dan klinik proposal."},
+		{2025, 2, "Pendampingan penyusunan proposal", "Januari - Februari 2025", "Kelas intensif dan klinik proposal."},
 		{2025, 3, "Pengusulan proposal (submit)", "Maret 2025", "Batas akhir pengajuan proposal."},
-		{2025, 4, "Review & penilaian proposal", "Maret — April 2025", "Penilaian proposal tingkat nasional."},
+		{2025, 4, "Review & penilaian proposal", "Maret - April 2025", "Penilaian proposal tingkat nasional."},
 		{2025, 5, "Penetapan proposal didanai", "April 2025", "Pengumuman proposal yang lolos pendanaan."},
-		{2025, 6, "Pelaksanaan & monitoring", "Mei — Oktober 2025", "Pelaksanaan kegiatan dan monitoring pendanaan."},
-		{2025, 7, "PIMNAS", "November 2025", "Pekan Ilmiah Mahasiswa Nasional — tim Unila meraih 12 medali."},
+		{2025, 6, "Pelaksanaan & monitoring", "Mei - Oktober 2025", "Pelaksanaan kegiatan dan monitoring pendanaan."},
+		{2025, 7, "PIMNAS", "November 2025", "Pekan Ilmiah Mahasiswa Nasional, tim Unila meraih 12 medali."},
 		// 2024
 		{2024, 1, "Sosialisasi & orientasi skema", "Januari 2024", "Pengenalan skema PKM bagi mahasiswa baru."},
-		{2024, 2, "Pendampingan penyusunan proposal", "Januari — Februari 2024", "Kelas intensif dan klinik proposal."},
+		{2024, 2, "Pendampingan penyusunan proposal", "Januari - Februari 2024", "Kelas intensif dan klinik proposal."},
 		{2024, 3, "Pengusulan proposal (submit)", "Maret 2024", "Batas akhir pengajuan proposal."},
-		{2024, 4, "Review & penilaian proposal", "Maret — April 2024", "Penilaian proposal tingkat nasional."},
+		{2024, 4, "Review & penilaian proposal", "Maret - April 2024", "Penilaian proposal tingkat nasional."},
 		{2024, 5, "Penetapan proposal didanai", "April 2024", "Pengumuman proposal yang lolos pendanaan."},
-		{2024, 6, "Pelaksanaan & monitoring", "Mei — Oktober 2024", "Pelaksanaan kegiatan dan monitoring pendanaan."},
+		{2024, 6, "Pelaksanaan & monitoring", "Mei - Oktober 2024", "Pelaksanaan kegiatan dan monitoring pendanaan."},
 		{2024, 7, "PIMNAS", "November 2024", "Pekan Ilmiah Mahasiswa Nasional."},
 	}
 	for _, s := range stages {
 		var existing models.Timeline
-		if db.Where("year = ? AND stage = ?", s.Year, s.Stage).First(&existing).Error == gorm.ErrRecordNotFound {
+		err := db.Where("year = ? AND stage = ?", s.Year, s.Stage).First(&existing).Error
+		if err == gorm.ErrRecordNotFound {
 			db.Create(&models.Timeline{Year: s.Year, Stage: s.Stage, Label: s.Label, Note: s.Note, Order: s.Order})
+			continue
+		}
+		// Seed lama memakai em dash; samakan dengan teks seed terbaru tanpa menimpa isian admin lain.
+		if err == nil && (strings.Contains(existing.Label, "\u2014") || strings.Contains(existing.Note, "\u2014")) {
+			db.Model(&existing).Updates(map[string]any{"label": s.Label, "note": s.Note})
 		}
 	}
 
@@ -412,23 +478,23 @@ func seedInfo(db *gorm.DB) {
 	db.Where("(scheme = '' OR scheme IS NULL) AND title IN ?", legacyTitles).Delete(&models.Pedoman{})
 
 	pedoman := []models.Pedoman{
-		{Year: 2026, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Buku Panduan Umum PKM 2026", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: pdf2026("PKM-Panduan-Umum-2026_fix.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Pedoman induk resmi PKM 2026: kriteria, karakteristik 10 bidang, ketentuan GenAI, uji similaritas, penilaian, pendanaan, dan PIMNAS."},
-		{Year: 2026, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Panduan PKM 2026 (Versi Lengkap)", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: pdf2026("PANDUAN-PKM-2026_versi_full.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Kompilasi lengkap Panduan PKM 2026 untuk seluruh bidang (skema pendanaan & insentif) dalam satu berkas PDF resmi."},
-		{Year: 2026, Scheme: "UMUM", Category: "Pengumuman", Title: "Surat Tawaran PKM 2026", Source: "Ditjen Diktisaintek · No. 5/DST/B2/R/DT.01.00/2026", FileURL: pdf2026("PKM-2026-Tawaran-PKM-2026-hn.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "—", TeamSize: "3 — 5 Mahasiswa", Note: "Surat tawaran resmi PKM 2026: bidang yang dapat diikuti, persyaratan pengusul, lini masa penyelenggaraan, dan tautan pendaftaran."},
-		{Year: 2026, Scheme: "PKM-RE", Category: "Pendanaan", Title: "Panduan PKM Riset Eksakta (PKM-RE) 2026", Source: "SIMBELMAWA · Riset Laboratorium & Alam", FileURL: pdf2026("PKM-RE-2026_fix.pdf"), LocalDocURL: "/docs/proposal-nanomarine-pkm-re.pdf", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Riset eksakta: mengungkap hubungan sebab-akibat pada bidang sains, teknologi, kesehatan, dan keteknikan."},
-		{Year: 2026, Scheme: "PKM-RSH", Category: "Pendanaan", Title: "Panduan PKM Riset Sosial Humaniora (PKM-RSH) 2026", Source: "SIMBELMAWA · Sosial & Humaniora", FileURL: pdf2026("PKM-RSH-2026_fix.pdf"), LocalDocURL: "/docs/proposal-finsmart-pkm-pm.pdf", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Mengkaji dinamika sosial, budaya, seni, hukum, psikologi, ekonomi, kearifan lokal, dan perilaku masyarakat kontemporer."},
-		{Year: 2026, Scheme: "PKM-PM", Category: "Pendanaan", Title: "Panduan PKM Pengabdian kepada Masyarakat (PKM-PM) 2026", Source: "SIMBELMAWA · Pemberdayaan Mitra", FileURL: pdf2026("PKM-PM-2026_fix.pdf"), LocalDocURL: "/docs/proposal-finsmart-pkm-pm.pdf", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Pemberdayaan mitra non-profit (karang taruna, panti asuhan, kelompok tani, desa) melalui transfer inovasi dan pemecahan masalah sosial."},
-		{Year: 2026, Scheme: "PKM-PI", Category: "Pendanaan", Title: "Panduan PKM Penerapan Iptek (PKM-PI) 2026", Source: "SIMBELMAWA · Mitra Usaha Profit", FileURL: pdf2026("PKM-PI-2026_fix.pdf"), LocalDocURL: "/docs/proposal-agrosense-pkm-kc.pdf", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Penerapan teknologi atau manajemen mutu untuk meningkatkan produktivitas mitra usaha berskala mikro hingga menengah (UMKM)."},
-		{Year: 2026, Scheme: "PKM-K", Category: "Pendanaan", Title: "Panduan PKM Kewirausahaan (PKM-K) 2026", Source: "SIMBELMAWA · Bisnis & Produk Komersial", FileURL: pdf2026("PKM-K-2026_fix.pdf"), LocalDocURL: "/docs/proposal-telangtea-pkm-k.pdf", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Menumbuhkan jiwa wirausaha berbasis komoditas iptek yang berorientasi laba, analisis pasar, serta keberlanjutan usaha rintisan (startup)."},
-		{Year: 2026, Scheme: "PKM-KC", Category: "Pendanaan", Title: "Panduan PKM Karsa Cipta (PKM-KC) 2026", Source: "SIMBELMAWA · Prototipe & Rekayasa Sistem", FileURL: pdf2026("PKM-KC-2026_fix.pdf"), LocalDocURL: "/docs/proposal-padivision-pkm-kc.pdf", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Kreasi konstruktif berbasis nalar ilmiah menghasilkan sistem purwarupa fisik fungsional siap uji (hardware, software, IoT, AI)."},
-		{Year: 2026, Scheme: "PKM-KI", Category: "Pendanaan", Title: "Panduan PKM Karya Inovatif (PKM-KI) 2026", Source: "SIMBELMAWA · Karya Kreatif & Kekayaan Intelektual", FileURL: pdf2026("PKM-KI-2026_fix.pdf"), LocalDocURL: "/docs/proposal-padivision-pkm-kc.pdf", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Karya kreatif dengan nilai kebaruan serta potensi kekayaan intelektual dan komersialisasi."},
-		{Year: 2026, Scheme: "PKM-VGK", Category: "Pendanaan", Title: "Panduan PKM Video Gagasan Konstruktif (PKM-VGK) 2026", Source: "SIMBELMAWA · Media Digital & Gagasan", FileURL: pdf2026("PKM-VGK-2026_fix.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 — Rp 8.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Mengomunikasikan isu pembangunan dan SDGs dalam video kreatif dengan konsep gagasan konstruktif yang berdampak."},
-		{Year: 2026, Scheme: "PKM-AI", Category: "Insentif", Title: "Panduan PKM Artikel Ilmiah (PKM-AI) 2026", Source: "SIMBELMAWA · Publikasi Ilmiah", FileURL: pdf2026("PKM-AI-2026_fix.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Insentif Rp 1.500.000", TeamSize: "3 — 5 Mahasiswa", Note: "Artikel ilmiah berbasis kegiatan akademik yang telah selesai dilaksanakan (KKN, magang, tugas akhir, atau riset mandiri)."},
-		{Year: 2026, Scheme: "PKM-GFT", Category: "Insentif", Title: "Panduan PKM Gagasan Futuristik Tertulis (PKM-GFT) 2026", Source: "SIMBELMAWA · Karya Tulis Visioner", FileURL: pdf2026("PKM-GFT-2026_fix.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Insentif", TeamSize: "3 — 5 Mahasiswa", Note: "Gagasan visioner futuristik berskala besar untuk menyelesaikan persoalan strategis bangsa dalam jangka panjang."},
+		{Year: 2026, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Buku Panduan Umum PKM 2026", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: pdf2026("PKM-Panduan-Umum-2026_fix.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Pedoman induk resmi PKM 2026: kriteria, karakteristik 10 bidang, ketentuan GenAI, uji similaritas, penilaian, pendanaan, dan PIMNAS."},
+		{Year: 2026, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Panduan PKM 2026 (Versi Lengkap)", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: pdf2026("PANDUAN-PKM-2026_versi_full.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Kompilasi lengkap Panduan PKM 2026 untuk seluruh bidang (skema pendanaan & insentif) dalam satu berkas PDF resmi."},
+		{Year: 2026, Scheme: "UMUM", Category: "Pengumuman", Title: "Surat Tawaran PKM 2026", Source: "Ditjen Diktisaintek · No. 5/DST/B2/R/DT.01.00/2026", FileURL: pdf2026("PKM-2026-Tawaran-PKM-2026-hn.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "-", TeamSize: "3-5 Mahasiswa", Note: "Surat tawaran resmi PKM 2026: bidang yang dapat diikuti, persyaratan pengusul, lini masa penyelenggaraan, dan tautan pendaftaran."},
+		{Year: 2026, Scheme: "PKM-RE", Category: "Pendanaan", Title: "Panduan PKM Riset Eksakta (PKM-RE) 2026", Source: "SIMBELMAWA · Riset Laboratorium & Alam", FileURL: pdf2026("PKM-RE-2026_fix.pdf"), LocalDocURL: "/docs/proposal-nanomarine-pkm-re.pdf", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Riset eksakta: mengungkap hubungan sebab-akibat pada bidang sains, teknologi, kesehatan, dan keteknikan."},
+		{Year: 2026, Scheme: "PKM-RSH", Category: "Pendanaan", Title: "Panduan PKM Riset Sosial Humaniora (PKM-RSH) 2026", Source: "SIMBELMAWA · Sosial & Humaniora", FileURL: pdf2026("PKM-RSH-2026_fix.pdf"), LocalDocURL: "/docs/proposal-finsmart-pkm-pm.pdf", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Mengkaji dinamika sosial, budaya, seni, hukum, psikologi, ekonomi, kearifan lokal, dan perilaku masyarakat kontemporer."},
+		{Year: 2026, Scheme: "PKM-PM", Category: "Pendanaan", Title: "Panduan PKM Pengabdian kepada Masyarakat (PKM-PM) 2026", Source: "SIMBELMAWA · Pemberdayaan Mitra", FileURL: pdf2026("PKM-PM-2026_fix.pdf"), LocalDocURL: "/docs/proposal-finsmart-pkm-pm.pdf", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Pemberdayaan mitra non-profit (karang taruna, panti asuhan, kelompok tani, desa) melalui transfer inovasi dan pemecahan masalah sosial."},
+		{Year: 2026, Scheme: "PKM-PI", Category: "Pendanaan", Title: "Panduan PKM Penerapan Iptek (PKM-PI) 2026", Source: "SIMBELMAWA · Mitra Usaha Profit", FileURL: pdf2026("PKM-PI-2026_fix.pdf"), LocalDocURL: "/docs/proposal-agrosense-pkm-kc.pdf", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Penerapan teknologi atau manajemen mutu untuk meningkatkan produktivitas mitra usaha berskala mikro hingga menengah (UMKM)."},
+		{Year: 2026, Scheme: "PKM-K", Category: "Pendanaan", Title: "Panduan PKM Kewirausahaan (PKM-K) 2026", Source: "SIMBELMAWA · Bisnis & Produk Komersial", FileURL: pdf2026("PKM-K-2026_fix.pdf"), LocalDocURL: "/docs/proposal-telangtea-pkm-k.pdf", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Menumbuhkan jiwa wirausaha berbasis komoditas iptek yang berorientasi laba, analisis pasar, serta keberlanjutan usaha rintisan (startup)."},
+		{Year: 2026, Scheme: "PKM-KC", Category: "Pendanaan", Title: "Panduan PKM Karsa Cipta (PKM-KC) 2026", Source: "SIMBELMAWA · Prototipe & Rekayasa Sistem", FileURL: pdf2026("PKM-KC-2026_fix.pdf"), LocalDocURL: "/docs/proposal-padivision-pkm-kc.pdf", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Kreasi konstruktif berbasis nalar ilmiah menghasilkan sistem purwarupa fisik fungsional siap uji (hardware, software, IoT, AI)."},
+		{Year: 2026, Scheme: "PKM-KI", Category: "Pendanaan", Title: "Panduan PKM Karya Inovatif (PKM-KI) 2026", Source: "SIMBELMAWA · Karya Kreatif & Kekayaan Intelektual", FileURL: pdf2026("PKM-KI-2026_fix.pdf"), LocalDocURL: "/docs/proposal-padivision-pkm-kc.pdf", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Karya kreatif dengan nilai kebaruan serta potensi kekayaan intelektual dan komersialisasi."},
+		{Year: 2026, Scheme: "PKM-VGK", Category: "Pendanaan", Title: "Panduan PKM Video Gagasan Konstruktif (PKM-VGK) 2026", Source: "SIMBELMAWA · Media Digital & Gagasan", FileURL: pdf2026("PKM-VGK-2026_fix.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 - Rp 8.000.000", TeamSize: "3-5 Mahasiswa", Note: "Mengomunikasikan isu pembangunan dan SDGs dalam video kreatif dengan konsep gagasan konstruktif yang berdampak."},
+		{Year: 2026, Scheme: "PKM-AI", Category: "Insentif", Title: "Panduan PKM Artikel Ilmiah (PKM-AI) 2026", Source: "SIMBELMAWA · Publikasi Ilmiah", FileURL: pdf2026("PKM-AI-2026_fix.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Insentif Rp 1.500.000", TeamSize: "3-5 Mahasiswa", Note: "Artikel ilmiah berbasis kegiatan akademik yang telah selesai dilaksanakan (KKN, magang, tugas akhir, atau riset mandiri)."},
+		{Year: 2026, Scheme: "PKM-GFT", Category: "Insentif", Title: "Panduan PKM Gagasan Futuristik Tertulis (PKM-GFT) 2026", Source: "SIMBELMAWA · Karya Tulis Visioner", FileURL: pdf2026("PKM-GFT-2026_fix.pdf"), LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Insentif", TeamSize: "3-5 Mahasiswa", Note: "Gagasan visioner futuristik berskala besar untuk menyelesaikan persoalan strategis bangsa dalam jangka panjang."},
 		{Year: 2026, Scheme: "TEKNIS", Category: "Panduan Teknis", Title: "Buku Pintar Panduan Teknis Akun SIMBELMAWA", Source: "SIMBELMAWA Kemdiktisaintek", FileURL: "https://simbelmawa.kemdiktisaintek.go.id/portal/panduan-teknis-simbelmawa/", LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Akses Sistem", TeamSize: "Ketua / Dosen / Operator", Note: "Petunjuk teknis pengisian akun ketua pengusul, verifikasi dosen pendamping, pendaftaran anggota, hingga validasi perguruan tinggi."},
-		{Year: 2025, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Buku Panduan Umum PKM 2025", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: "https://simbelmawa.kemdiktisaintek.go.id/portal/unduh-panduan/", LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 — Rp 10.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Panduan tata kelola, format usulan, kriteria penilaian, dan jadwal pelaksanaan PKM Pendanaan & Insentif tahun 2025."},
-		{Year: 2024, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Buku Panduan Umum PKM 2024", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: "https://simbelmawa.kemdiktisaintek.go.id/portal/panduan-pkm-2024/", LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 — Rp 10.000.000", TeamSize: "3 — 5 Mahasiswa", Note: "Dokumen acuan penetapan 10 skema PKM, ketentuan RAB 4 komponen, dan petunjuk penulisan tanpa cover proposal."},
-		{Year: 2023, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Buku Panduan Umum PKM 2023", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: "https://simbelmawa.kemdikbud.go.id/portals/buku-panduan/", LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Arsip", TeamSize: "3 — 5 Mahasiswa", Note: "Arsip pedoman pengusulan PKM tahun 2023."},
+		{Year: 2025, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Buku Panduan Umum PKM 2025", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: "https://simbelmawa.kemdiktisaintek.go.id/portal/unduh-panduan/", LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 - Rp 10.000.000", TeamSize: "3-5 Mahasiswa", Note: "Panduan tata kelola, format usulan, kriteria penilaian, dan jadwal pelaksanaan PKM Pendanaan & Insentif tahun 2025."},
+		{Year: 2024, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Buku Panduan Umum PKM 2024", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: "https://simbelmawa.kemdiktisaintek.go.id/portal/panduan-pkm-2024/", LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Rp 6.000.000 - Rp 10.000.000", TeamSize: "3-5 Mahasiswa", Note: "Dokumen acuan penetapan 10 skema PKM, ketentuan RAB 4 komponen, dan petunjuk penulisan tanpa cover proposal."},
+		{Year: 2023, Scheme: "UMUM", Category: "Pedoman Umum", Title: "Buku Panduan Umum PKM 2023", Source: "Ditjen Diktisaintek · SIMBELMAWA", FileURL: "https://simbelmawa.kemdikbud.go.id/portals/buku-panduan/", LocalDocURL: "/docs/panduan-format-sistematika-proposal-belmawa.txt", Funding: "Arsip", TeamSize: "3-5 Mahasiswa", Note: "Arsip pedoman pengusulan PKM tahun 2023."},
 	}
 	for _, p := range pedoman {
 		var existing models.Pedoman
@@ -583,6 +649,17 @@ func seedV2(db *gorm.DB) {
 	var reviewer models.User
 	db.Where("email = ?", "dosen@pkm.unila.ac.id").First(&dosen)
 	db.Where("email = ?", "reviewer@pkm.unila.ac.id").First(&reviewer)
+
+	// Reviewer demo memegang tiga bidang agar antrean seleksi ide/proposal per bidang langsung terisi
+	var reviewerFieldCount int64
+	db.Model(&models.UserExpertise{}).Where("user_id = ?", reviewer.ID).Count(&reviewerFieldCount)
+	if reviewer.ID != "" && reviewerFieldCount == 0 {
+		var demoFields []models.ExpertiseField
+		db.Where("name IN ?", []string{"Teknologi & Rekayasa", "Pertanian & Pangan", "MIPA & Lingkungan"}).Find(&demoFields)
+		for _, field := range demoFields {
+			db.Create(&models.UserExpertise{UserID: reviewer.ID, ExpertiseID: field.ID, ExpertiseLevel: "expert"})
+		}
+	}
 
 	var demoProposal models.Proposal
 	if db.Where("team_id = ?", team.ID).First(&demoProposal).Error == gorm.ErrRecordNotFound {

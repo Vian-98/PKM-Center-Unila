@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { api } from '../lib/content'
+import { getAuthToken } from '../lib/authSession'
 import {
   loadStore,
   saveStore,
@@ -132,7 +133,7 @@ export function DosenDashboard({ user, onSwitchRole }) {
     },
   })
 
-  const token = localStorage.getItem('pkm_token')
+  const token = getAuthToken()
 
   // Sinkronisasi otomatis ke LocalStorage setiap ada perubahan state
   useEffect(() => { saveStore('pkm_dosen_overview', overview) }, [overview])
@@ -746,9 +747,18 @@ export function DosenDashboard({ user, onSwitchRole }) {
                       </svg>
                       <span>Lihat Dokumen PDF</span>
                     </a>
-                    <a href="#pesan" className="btn-action secondary" style={{ textDecoration: 'none' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // leaderId = UUID akun ketua tim dari /dosen/proposals
+                        if (prop.leaderId) localStorage.setItem('pkm_target_chat_contact', prop.leaderId)
+                        window.location.hash = '#dosen/pesan'
+                      }}
+                      className="btn-action secondary"
+                      style={{ cursor: 'pointer' }}
+                    >
                       Chat Tim Mahasiswa
-                    </a>
+                    </button>
                     <button
                       className="btn-action primary"
                       onClick={() => handleOpenLogbook(prop)}

@@ -2,7 +2,15 @@
 export function loadStore(key, fallback) {
   try {
     const saved = localStorage.getItem(key)
-    if (saved) return JSON.parse(saved)
+    if (saved) {
+      let parsed = JSON.parse(saved)
+      if (key === 'pkm_master_direct_messages' && Array.isArray(parsed)) {
+        // Hapus semua riwayat pesan legacy/seeding
+        parsed = parsed.filter(m => m && !m.id?.startsWith('msg-fb-') && !m.id?.startsWith('msg-ss-') && !m.id?.startsWith('msg-ab-') && !m.id?.startsWith('msg-rb-') && !m.id?.startsWith('msg-na-') && !m.id?.startsWith('msg-fn-') && !m.id?.startsWith('msg-sf-') && !m.id?.startsWith('msg-br-') && !m.id?.startsWith('msg-bh-') && !m.id?.startsWith('msg-nh-') && !m.id?.startsWith('msg-adm-'))
+        localStorage.setItem(key, JSON.stringify(parsed))
+      }
+      return parsed
+    }
   } catch (err) {
     console.warn(`Gagal memuat ${key} dari localStorage:`, err)
   }
@@ -289,7 +297,7 @@ export const SYSTEM_USERS = {
     name: 'Dr. Budi Santoso, S.T., M.T.',
     email: 'dosen@pkm.unila.ac.id',
     role: 'dosen',
-    roleLabel: 'Dosen Pembimbing PKM',
+    roleLabel: 'Dosen Pembimbing (Teknik Elektro & IoT)',
     faculty: 'Fakultas Teknik',
     dept: 'Teknik Elektro',
     avatar: 'BS',
@@ -300,7 +308,7 @@ export const SYSTEM_USERS = {
     name: 'Dr. Ir. Sri Mulyani, M.T.',
     email: 'dosen.reviewer@pkm.unila.ac.id',
     role: 'dosen',
-    roleLabel: 'Dosen & Reviewer PKM',
+    roleLabel: 'Dosen Pembimbing (Pertanian & Pangan)',
     faculty: 'Fakultas Pertanian',
     dept: 'Teknologi Hasil Pertanian',
     avatar: 'SM',
@@ -311,7 +319,7 @@ export const SYSTEM_USERS = {
     name: 'Dr. Hendri Reviewer, M.Kom.',
     email: 'reviewer@pkm.unila.ac.id',
     role: 'reviewer',
-    roleLabel: 'Reviewer Internal PKM',
+    roleLabel: 'Reviewer Internal PKM Unila',
     faculty: 'FMIPA',
     dept: 'Ilmu Komputer',
     avatar: 'HR',
@@ -322,10 +330,43 @@ export const SYSTEM_USERS = {
     name: 'Nadia Putri Maharani',
     email: 'mahasiswa@pkm.unila.ac.id',
     role: 'mahasiswa',
-    roleLabel: 'Mahasiswa (Ketua Tim AgroSense — PKM-KC)',
+    roleLabel: 'Mahasiswa (Ketua Tim AgroSense · PKM-KC)',
     faculty: 'Fakultas Pertanian',
     dept: 'Agroteknologi',
     avatar: 'NP',
+    status: 'Pengusul Proposal',
+  },
+  'user-mhs-favian': {
+    id: 'user-mhs-favian',
+    name: 'Favian Rifqi Pratama',
+    email: 'mhs1@pkm.unila.ac.id',
+    role: 'mahasiswa',
+    roleLabel: 'Mahasiswa (Ketua Tim VisionAI · PKM-KC)',
+    faculty: 'FMIPA',
+    dept: 'Ilmu Komputer',
+    avatar: 'FP',
+    status: 'Pengusul Proposal',
+  },
+  'user-mhs-ahmad': {
+    id: 'user-mhs-ahmad',
+    name: 'Ahmad Fauzi',
+    email: 'mhs2@pkm.unila.ac.id',
+    role: 'mahasiswa',
+    roleLabel: 'Mahasiswa (Ketua Tim SmartTrash · PKM-PI)',
+    faculty: 'Fakultas Teknik',
+    dept: 'Teknik Mesin & Otomasi',
+    avatar: 'AF',
+    status: 'Pengusul Proposal',
+  },
+  'user-mhs-siti': {
+    id: 'user-mhs-siti',
+    name: 'Siti Nurhaliza',
+    email: 'mhs3@pkm.unila.ac.id',
+    role: 'mahasiswa',
+    roleLabel: 'Mahasiswa (Ketua Tim AgriPreneur · PKM-K)',
+    faculty: 'Fakultas Pertanian',
+    dept: 'Agribisnis',
+    avatar: 'SN',
     status: 'Pengusul Proposal',
   },
   'user-mhs-bima': {
@@ -333,7 +374,7 @@ export const SYSTEM_USERS = {
     name: 'Bima Satria',
     email: 'bima.satria@student.unila.ac.id',
     role: 'mahasiswa',
-    roleLabel: 'Mahasiswa (Ketua Tim PadiVision — PKM-KC)',
+    roleLabel: 'Mahasiswa (Ketua Tim PadiVision · PKM-KC)',
     faculty: 'Fakultas Pertanian',
     dept: 'Ilmu Tanah & IoT',
     avatar: 'BS',
@@ -344,21 +385,10 @@ export const SYSTEM_USERS = {
     name: 'Rian Saputra',
     email: 'rian.saputra@student.unila.ac.id',
     role: 'mahasiswa',
-    roleLabel: 'Mahasiswa (Ketua Tim BioEnergi — PKM-RE)',
+    roleLabel: 'Mahasiswa (Ketua Tim BioEnergi · PKM-RE)',
     faculty: 'FMIPA',
     dept: 'Kimia Terapan',
     avatar: 'RS',
-    status: 'Pengusul Proposal',
-  },
-  'user-mhs-ahmad': {
-    id: 'user-mhs-ahmad',
-    name: 'Ahmad Fauzi',
-    email: 'ahmad.fauzi@student.unila.ac.id',
-    role: 'mahasiswa',
-    roleLabel: 'Mahasiswa (Ketua Tim SmartTrash — PKM-PI)',
-    faculty: 'Fakultas Teknik',
-    dept: 'Teknik Mesin & Otomasi',
-    avatar: 'AF',
     status: 'Pengusul Proposal',
   },
   'user-admin': {
@@ -383,276 +413,52 @@ export function resolveCurrentUserId(user) {
 
   if (email.includes('dosen.reviewer') || name.includes('sri')) return 'user-dosen-sri'
   if (role === 'reviewer' || email.includes('reviewer') || name.includes('hendri') || email.startsWith('rev')) return 'user-rev-hendri'
+  if (email.includes('mhs1') || email.includes('favian') || name.includes('favian') || email === '2217051001') return 'user-mhs-favian'
+  if (email.includes('mhs2') || email.includes('ahmad') || name.includes('ahmad') || email === '2215061002') return 'user-mhs-ahmad'
+  if (email.includes('mhs3') || email.includes('siti') || name.includes('siti') || email === '2114131003') return 'user-mhs-siti'
   if (email.includes('bima') || name.includes('bima')) return 'user-mhs-bima'
   if (email.includes('rian') || name.includes('rian')) return 'user-mhs-rian'
-  if (email.includes('ahmad') || name.includes('ahmad')) return 'user-mhs-ahmad'
-  if (role === 'mahasiswa' || email.includes('mahasiswa') || name.includes('nadia')) return 'user-mhs-nadia'
+  if (email.includes('nadia') || email === '2117051001' || (role === 'mahasiswa' && (email.includes('mahasiswa') || !email.includes('@')))) return 'user-mhs-nadia'
   if (role === 'admin' || email.includes('admin')) return 'user-admin'
   if (role === 'dosen' || email.includes('dosen') || name.includes('budi') || /^19\d{8,}/.test(email)) return 'user-dosen-budi'
   return user.id || `user-${email.replace(/[^a-zA-Z0-9]/g, '-')}`
 }
 
 // Menentukan Daftar Kontak Relevan Berdasarkan Siapa yang Login
-export function getContactsForUser(currentUserId) {
+export function getContactsForUser(currentUserId, userRole) {
   if (!currentUserId) return []
-  switch (currentUserId) {
-    case 'user-dosen-budi':
-      return [
-        SYSTEM_USERS['user-mhs-nadia'],
-        SYSTEM_USERS['user-mhs-rian'],
-        SYSTEM_USERS['user-mhs-ahmad'],
-        SYSTEM_USERS['user-rev-hendri'],
-        SYSTEM_USERS['user-admin'],
-      ]
-    case 'user-dosen-sri':
-      return [
-        SYSTEM_USERS['user-mhs-bima'],
-        SYSTEM_USERS['user-mhs-nadia'],
-        SYSTEM_USERS['user-dosen-budi'],
-        SYSTEM_USERS['user-rev-hendri'],
-        SYSTEM_USERS['user-admin'],
-      ]
-    case 'user-rev-hendri':
-      return [
-        SYSTEM_USERS['user-mhs-bima'],
-        SYSTEM_USERS['user-mhs-nadia'],
-        SYSTEM_USERS['user-dosen-budi'],
-        SYSTEM_USERS['user-dosen-sri'],
-        SYSTEM_USERS['user-admin'],
-      ]
-    case 'user-mhs-nadia':
-      return [
-        SYSTEM_USERS['user-dosen-budi'],
-        SYSTEM_USERS['user-rev-hendri'],
-        SYSTEM_USERS['user-mhs-rian'],
-        SYSTEM_USERS['user-mhs-ahmad'],
-        SYSTEM_USERS['user-admin'],
-      ]
-    case 'user-mhs-bima':
-      return [
-        SYSTEM_USERS['user-dosen-sri'],
-        SYSTEM_USERS['user-rev-hendri'],
-        SYSTEM_USERS['user-mhs-nadia'],
-        SYSTEM_USERS['user-admin'],
-      ]
-    case 'user-mhs-rian':
-      return [
-        SYSTEM_USERS['user-dosen-budi'],
-        SYSTEM_USERS['user-mhs-nadia'],
-        SYSTEM_USERS['user-admin'],
-      ]
-    case 'user-admin':
-      return [
-        SYSTEM_USERS['user-dosen-budi'],
-        SYSTEM_USERS['user-rev-hendri'],
-        SYSTEM_USERS['user-dosen-sri'],
-        SYSTEM_USERS['user-mhs-nadia'],
-        SYSTEM_USERS['user-mhs-bima'],
-      ]
-    default:
-      return []
+
+  const allUsers = Object.values(SYSTEM_USERS)
+  const isMahasiswa = userRole === 'mahasiswa' || currentUserId.startsWith('user-mhs')
+  const isDosen = userRole === 'dosen' || currentUserId.startsWith('user-dosen')
+
+  const dosenList = allUsers.filter(u => u.role === 'dosen' && u.id !== currentUserId)
+  const mhsList = allUsers.filter(u => u.role === 'mahasiswa' && u.id !== currentUserId)
+  const otherList = allUsers.filter(u => (u.role === 'reviewer' || u.role === 'admin') && u.id !== currentUserId)
+
+  if (isMahasiswa) {
+    // Untuk Mahasiswa: Munculkan Dosen Pembimbing teratas (chat dosen), lalu Rekan Mahasiswa (chat mahasiswa), lalu Reviewer/Admin
+    return [...dosenList, ...mhsList, ...otherList]
   }
+
+  if (isDosen) {
+    // Untuk Dosen: Munculkan Mahasiswa Bimbingan/Pengusul teratas (chat mahasiswa), lalu Rekan Dosen/Reviewer, lalu Admin
+    return [...mhsList, ...dosenList, ...otherList]
+  }
+
+  return allUsers.filter(u => u.id !== currentUserId)
 }
 
 // Master Percakapan Bersama (Real Inter-Account Communication Database)
-export const initialMasterMessages = [
-  // 1. Nadia (Mahasiswa) ⇄ Dr. Budi (Dosen Pembimbing)
-  {
-    id: 'msg-nb-1',
-    senderId: 'user-mhs-nadia',
-    receiverId: 'user-dosen-budi',
-    message: 'Selamat pagi Bapak Dr. Budi, izin berkonsultasi terkait bab 3 metodologi riset sensor kelembaban tanah tim AgroSense.',
-    createdAt: '2026-10-12T08:30:00Z',
-  },
-  {
-    id: 'msg-nb-2',
-    senderId: 'user-dosen-budi',
-    receiverId: 'user-mhs-nadia',
-    message: 'Pagi Nadia. Ya silakan, bagian mana yang masih ada kendala teknis dalam pengujian kalibrasi?',
-    createdAt: '2026-10-12T08:45:00Z',
-  },
-  {
-    id: 'msg-nb-3',
-    senderId: 'user-mhs-nadia',
-    receiverId: 'user-dosen-budi',
-    message: 'Untuk kalibrasi sensor kelembaban kapasitif tanah, apakah perlu kami cantumkan data kurva regresi linier di naskah proposal?',
-    createdAt: '2026-10-12T09:00:00Z',
-  },
-  {
-    id: 'msg-nb-4',
-    senderId: 'user-dosen-budi',
-    receiverId: 'user-mhs-nadia',
-    message: 'Sangat disarankan Nadia. Cantumkan grafik regresi R-squared agar reviewer melihat kepastian akurasi alat kalian.',
-    createdAt: '2026-10-12T10:15:00Z',
-  },
-  {
-    id: 'msg-nb-5',
-    senderId: 'user-mhs-nadia',
-    receiverId: 'user-dosen-budi',
-    message: 'Baik Bapak, siap kami revisi tabel kalibrasi sensornya dan segera kami unggah ke sistem.',
-    createdAt: '2026-10-12T13:45:00Z',
-  },
-
-  // 2. Dr. Budi (Dosen) ⇄ Dr. Hendri (Reviewer)
-  {
-    id: 'msg-bh-1',
-    senderId: 'user-dosen-budi',
-    receiverId: 'user-rev-hendri',
-    message: 'Halo Pak Hendri, apakah ada catatan khusus untuk format penilaian luaran prototipe skema KC tahun ini?',
-    createdAt: '2026-10-10T10:30:00Z',
-  },
-  {
-    id: 'msg-bh-2',
-    senderId: 'user-rev-hendri',
-    receiverId: 'user-dosen-budi',
-    message: 'Catatan penilaian untuk usulan klaster Teknik Elektro sudah selesai kami rekap di sistem. Fokuskan pada kesiapan TRL minimal level 3 ya Pak.',
-    createdAt: '2026-10-10T11:00:00Z',
-  },
-  {
-    id: 'msg-bh-3',
-    senderId: 'user-dosen-budi',
-    receiverId: 'user-rev-hendri',
-    message: 'Baik Pak Hendri, tim mahasiswa asuhan kami sudah melengkapi hasil uji laboratorium awal.',
-    createdAt: '2026-10-10T11:15:00Z',
-  },
-
-  // 3. Bima Satria (Mahasiswa PadiVision) ⇄ Dr. Hendri (Reviewer)
-  {
-    id: 'msg-bmh-1',
-    senderId: 'user-mhs-bima',
-    receiverId: 'user-rev-hendri',
-    message: 'Selamat sore Bapak Dr. Hendri, kami dari tim PadiVision izin bertanya mengenai catatan review perizinan terbang drone di sawah mitra.',
-    createdAt: '2026-10-13T14:10:00Z',
-  },
-  {
-    id: 'msg-bmh-2',
-    senderId: 'user-rev-hendri',
-    receiverId: 'user-mhs-bima',
-    message: 'Sore Bima. Pastikan surat izin dari ketua gapoktan dan sertifikasi pilot drone dasar dilampirkan pada lampiran proposal.',
-    createdAt: '2026-10-13T15:20:00Z',
-  },
-  {
-    id: 'msg-bmh-3',
-    senderId: 'user-mhs-bima',
-    receiverId: 'user-rev-hendri',
-    message: 'Baik Bapak, surat izin gapoktan sudah bermaterai dan sertifikat APDI anggota tim kami lampirkan di berkas revisi.',
-    createdAt: '2026-10-13T16:00:00Z',
-  },
-
-  // 4. Nadia (Mahasiswa) ⇄ Dr. Hendri (Reviewer)
-  {
-    id: 'msg-nh-1',
-    senderId: 'user-mhs-nadia',
-    receiverId: 'user-rev-hendri',
-    message: 'Selamat siang Bapak Hendri, izin menanyakan masukan reviewer terkait rincian anggaran sewa server cloud 6 bulan.',
-    createdAt: '2026-10-11T10:00:00Z',
-  },
-  {
-    id: 'msg-nh-2',
-    senderId: 'user-rev-hendri',
-    receiverId: 'user-mhs-nadia',
-    message: 'Siang Nadia. Cukup cantumkan biaya server bulanan sesuai kebutuhan deployment testing (maks 4 bulan pelaksanaan PKM) agar tidak terkena evaluasi efisiensi biaya Belmawa.',
-    createdAt: '2026-10-11T11:30:00Z',
-  },
-
-  // 5. Rian Saputra (Mahasiswa BioEnergi) ⇄ Dr. Budi (Dosen)
-  {
-    id: 'msg-rb-1',
-    senderId: 'user-mhs-rian',
-    receiverId: 'user-dosen-budi',
-    message: 'Assalamu’alaikum Bapak Dr. Budi, izin memperkenalkan diri kami tim Bio-Briket dari Kimia FMIPA.',
-    createdAt: '2026-10-11T14:15:00Z',
-  },
-  {
-    id: 'msg-rb-2',
-    senderId: 'user-dosen-budi',
-    receiverId: 'user-mhs-rian',
-    message: 'Waalaikumsalam Rian. Ya silakan, apakah draf proposal PKM-RE sudah siap ditinjau?',
-    createdAt: '2026-10-11T15:00:00Z',
-  },
-  {
-    id: 'msg-rb-3',
-    senderId: 'user-mhs-rian',
-    receiverId: 'user-dosen-budi',
-    message: 'Mohon izin Bapak Dr. Budi, surat permohonan bimbingan dan draf bab 1 sudah kami unggah ke sistem.',
-    createdAt: '2026-10-11T16:20:00Z',
-  },
-
-  // 6. Pengumuman / Pesan Layanan dari Admin Kampus
-  {
-    id: 'msg-adm-1',
-    senderId: 'user-admin',
-    receiverId: 'user-dosen-budi',
-    message: 'Pengingat bagi Bapak Dosen Pembimbing untuk memvalidasi logbook pekan ke-4 mahasiswa bimbingan sebelum tanggal 18 Oktober 2026.',
-    createdAt: '2026-10-09T08:00:00Z',
-  },
-  {
-    id: 'msg-adm-2',
-    senderId: 'user-admin',
-    receiverId: 'user-rev-hendri',
-    message: 'Pengingat batas akhir pengisian scoring reviewer tahap internal kampus adalah tanggal 18 Oktober 2026.',
-    createdAt: '2026-10-09T08:00:00Z',
-  },
-  {
-    id: 'msg-adm-3',
-    senderId: 'user-admin',
-    receiverId: 'user-mhs-nadia',
-    message: 'Format lembar pengesahan PKM 2026 sudah diperbarui di menu Pedoman. Pastikan tanda tangan Dekan dan Cap basah terbaca jelas.',
-    createdAt: '2026-10-09T08:00:00Z',
-  },
-]
+// Telah dikosongkan agar riwayat chat bersih di semua akun
+export const initialMasterMessages = []
 
 // Kompatibilitas mundur
-export const initialConversations = getContactsForUser('user-dosen-budi').map(c => ({
-  contactId: c.id,
-  contactName: c.name,
-  contactEmail: c.email,
-  contactRole: c.roleLabel,
-  lastMessage: 'Percakapan aktif.',
-  lastSentAt: '2026-10-12T13:45:00Z',
-  unreadCount: 0,
-}))
+export const initialConversations = []
 
 export const initialChatThreads = {}
 
-export const initialProposalFeedback = [
-  {
-    id: 'fb-01',
-    proposalId: 'prop-01',
-    proposalTitle: 'Smart Agriculture IoT untuk Monitoring & Otomasi Lahan Lada Lampung Berbasis Edge AI',
-    authorName: 'Dr. Budi Dosen (Pembimbing)',
-    authorRole: 'dosen',
-    feedbackType: 'revision',
-    comment: 'Bab 2 Tinjauan Pustaka: Tambahkan perbandingan dengan 3 jurnal internasional terbaru bereputasi (2024-2026) mengenai sensor LoRa pada tanah gambut/tropis.',
-    requiresRevision: true,
-    createdAt: '2026-10-11T15:30:00Z',
-    status: 'pending',
-  },
-  {
-    id: 'fb-02',
-    proposalId: 'prop-01',
-    proposalTitle: 'Smart Agriculture IoT untuk Monitoring & Otomasi Lahan Lada Lampung Berbasis Edge AI',
-    authorName: 'Dr. Hendri Reviewer (Reviewer)',
-    authorRole: 'reviewer',
-    feedbackType: 'revision',
-    comment: 'Rencana Anggaran Biaya: Komponen sewa cloud server selama 6 bulan perlu diperjelas justifikasinya agar tidak melebihi pagu Belmawa maksimal Rp 8.000.000.',
-    requiresRevision: true,
-    createdAt: '2026-10-10T11:20:00Z',
-    status: 'resolved',
-  },
-  {
-    id: 'fb-03',
-    proposalId: 'prop-03',
-    proposalTitle: 'Aplikasi SIG Pemetaan Sebaran Hama Ulat Daun Kakao Berbasis Android',
-    authorName: 'Dr. Budi Dosen (Pembimbing)',
-    authorRole: 'dosen',
-    feedbackType: 'approval',
-    comment: 'Surat pernyataan kesediaan kerja sama dari Ketua Kelompok Tani Mekar Jaya sudah valid dan bermaterai cukup. Format administrasi disetujui.',
-    requiresRevision: false,
-    createdAt: '2026-10-08T14:10:00Z',
-    status: 'approved',
-  },
-]
+export const initialProposalFeedback = []
 
 // Data awal Logbook Proposal Mahasiswa untuk Dosen Pembimbing (bebas emoji)
 export const initialProposalLogbooks = {

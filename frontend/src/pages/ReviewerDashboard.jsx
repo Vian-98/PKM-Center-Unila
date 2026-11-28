@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { api } from '../lib/content'
+import { getAuthToken } from '../lib/authSession'
+import { authFetch, resolveAssetUrl } from '../lib/studentApi'
 import {
   loadStore,
   saveStore,
@@ -20,7 +22,17 @@ import {
   ChevronRight,
   ChevronLeft,
   X,
+  Split,
+  Layers,
+  AlertTriangle,
+  ClipboardCheck,
+  CheckCircle2,
+  GraduationCap,
 } from 'lucide-react'
+import { AIFormatDetector } from '../components/AIFormatDetector'
+import { ReviewerIdeaSelection } from '../components/ReviewerIdeaSelection'
+import { IDEA_SELECTION_ENABLED } from '../lib/features'
+import { presetReportsMap } from '../lib/aiFormatCheckerData'
 
 export function ReviewerDashboard({ user, onSwitchRole }) {
   // Pemeriksaan hak akses: hanya akun berstatus reviewer atau admin yang dapat mengakses
@@ -88,8 +100,12 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
   }
 
   // Persistent State agar tidak statis
-  const [overview, setOverview] = useState(() => loadStore('pkm_reviewer_overview', initialReviewerOverview))
-  const [assignments, setAssignments] = useState(() => loadStore('pkm_reviewer_assignments', initialReviewAssignments))
+  // Saat login, data asli dimuat dari API; data contoh hanya untuk mode tanpa backend
+  const hasSession = Boolean(getAuthToken())
+  const [overview, setOverview] = useState(() => (hasSession ? { totalAssignments: 0, pendingCount: 0, inProgressCount: 0, completedCount: 0 } : loadStore('pkm_reviewer_overview', initialReviewerOverview)))
+  const [assignments, setAssignments] = useState(() => (hasSession ? [] : loadStore('pkm_reviewer_assignments', initialReviewAssignments)))
+  // Tahap kerja reviewer: seleksi ide (tahap 2) atau seleksi proposal internal (tahap 3)
+  const [reviewTab, setReviewTab] = useState(IDEA_SELECTION_ENABLED ? 'ide' : 'proposal')
   const [annotations, setAnnotations] = useState(() => loadStore('pkm_pdf_annotations', initialPdfAnnotations))
   
   const [activeFilter, setActiveFilter] = useState('all') // 'all' | 'pending' | 'completed'
@@ -100,7 +116,8 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
     isOpen: false,
     assignment: null,
     details: null,
-    viewMode: 'pdf', // 'pdf' | 'summary'
+    viewMode: 'pdf', // 'pdf' | 'summary' | 'ai_check'
+    isSplitView: false, // Split screen mode: PDF di kiri, AI Format Detector di kanan
     activeTab: 'abstrak', // 'abstrak' | 'bab1' | 'bab2' | 'bab3' | 'bab4' | 'lampiran'
     activePage: 1,
     newCommentText: '',
@@ -124,7 +141,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
   })
 
   // Buka Naskah Proposal ke Dedicated Full-Screen Workspace
-  const openReviewWorkspace = useCallback((item) => {
+  const openReviewWorkspace = useCallback((item, initialMode = 'pdf') => {
     const details = proposalDocumentDetails[item.id] || {
       title: item.proposalTitle,
       scheme: item.schemeCode,
@@ -133,7 +150,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
       faculty: item.faculty,
       version: 'Naskah_Proposal_v1.0.pdf',
       fileSize: '4.8 MB',
-      pdfUrl: item.documentUrl || '/docs/proposal-padivision-pkm-kc.pdf',
+      pdfUrl: item.documentUrl ? resolveAssetUrl(item.documentUrl) : '/docs/proposal-padivision-pkm-kc.pdf',
       fileName: 'proposal-pkm.pdf',
       submittedDate: '10 Oktober 2026',
       abstract: item.abstract,
@@ -150,9 +167,10 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
       assignment: item,
       details: {
         ...details,
-        pdfUrl: details.pdfUrl || item.documentUrl || '/docs/proposal-padivision-pkm-kc.pdf',
+        pdfUrl: item.documentUrl ? resolveAssetUrl(item.documentUrl) : (details.pdfUrl || '/docs/proposal-padivision-pkm-kc.pdf'),
       },
-      viewMode: 'pdf',
+      viewMode: initialMode,
+      isSplitView: false,
       activeTab: 'abstrak',
       activePage: 1,
       newCommentPage: 1,
@@ -210,11 +228,11 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [docModal.isOpen, scoringModal.isOpen, closeReviewWorkspace])
 
-  const token = localStorage.getItem('pkm_token')
+  const token = getAuthToken()
 
   // Sinkronisasi otomatis ke LocalStorage
-  useEffect(() => { saveStore('pkm_reviewer_overview', overview) }, [overview])
-  useEffect(() => { saveStore('pkm_reviewer_assignments', assignments) }, [assignments])
+  useEffect(() => { if (!hasSession) saveStore('pkm_reviewer_overview', overview) }, [overview, hasSession])
+  useEffect(() => { if (!hasSession) saveStore('pkm_reviewer_assignments', assignments) }, [assignments, hasSession])
   useEffect(() => { saveStore('pkm_pdf_annotations', annotations) }, [annotations])
 
   // Fetch dari API jika terhubung ke backend
@@ -229,7 +247,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
 
     fetch(`${api}/reviewer/assignments`, { headers })
       .then(res => res.ok ? res.json() : null)
-      .then(res => { if (res?.data?.length) setAssignments(res.data) })
+      .then(res => { if (Array.isArray(res?.data)) setAssignments(res.data) })
       .catch(() => {})
   }, [token])
 
@@ -245,26 +263,37 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
   }, [scoringModal.scores, scoringModal.criteria, scoringModal.isOpen])
 
   // Buka Form Scoring untuk Penugasan tertentu (memulihkan nilai tersimpan jika ada)
-  const openScoringForm = (assignment) => {
-    const initialScores = {}
-    defaultReviewCriteria.forEach(c => {
-      const savedScore = assignment.savedScores?.[c.id]
-      initialScores[c.id] = {
-        score: savedScore?.score ?? (assignment.totalScore ? Math.round(assignment.totalScore) : 80),
-        comment: savedScore?.comment ?? '',
+  const openScoringForm = async (assignment) => {
+    // Kriteria rubrik dan nilai tersimpan diambil dari backend agar id kriteria cocok dengan database
+    let criteria = defaultReviewCriteria
+    let saved = { scores: [], review: null }
+    if (hasSession) {
+      try {
+        const res = await authFetch(`/reviewer/assignments/${assignment.id}`)
+        if (res.data?.criteria?.length) criteria = res.data.criteria
+        saved = { scores: res.data?.scores || [], review: res.data?.review?.id ? res.data.review : null }
+      } catch (err) {
+        alert(`Gagal memuat rubrik penilaian: ${err.message}`)
+        return
       }
+    }
+    const initialScores = {}
+    criteria.forEach(c => {
+      const savedScore = saved.scores.find(sc => sc.criterionId === c.id) || assignment.savedScores?.[c.id]
+      initialScores[c.id] = { score: savedScore?.score ?? 0, comment: savedScore?.comment ?? '' }
     })
+    const review = saved.review || assignment
 
     setScoringModal({
       isOpen: true,
       assignment,
-      criteria: defaultReviewCriteria,
+      criteria,
       scores: initialScores,
-      strengths: assignment.strengths || (assignment.status === 'completed' ? 'Gagasan sangat solutif dan metode uji lapangan sangat jelas.' : ''),
-      weaknesses: assignment.weaknesses || (assignment.status === 'completed' ? 'Rincian luaran paten sederhana perlu diperkuat.' : ''),
-      comments: assignment.comments || (assignment.status === 'completed' ? 'Sangat direkomendasikan untuk didanai Belmawa.' : ''),
-      recommendation: assignment.recommendation || 'funded',
-      reviewStatus: assignment.reviewStatus || 'draft',
+      strengths: review.strengths || '',
+      weaknesses: review.weaknesses || '',
+      comments: review.comments || '',
+      recommendation: review.recommendation || 'accepted',
+      reviewStatus: review.reviewStatus || 'draft',
     })
   }
 
@@ -320,13 +349,19 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
         const endpoint = isFinal
           ? `${api}/reviewer/assignments/${assignment.id}/submit`
           : `${api}/reviewer/assignments/${assignment.id}/save`
-        await fetch(endpoint, {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify(payload),
         })
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}))
+          alert(`Penilaian gagal disimpan: ${body.message || res.status}`)
+          return
+        }
       } catch (err) {
-        console.warn('Backend offline, menyimpan ke state lokal.', err)
+        alert(`Penilaian gagal disimpan: ${err.message}`)
+        return
       }
     }
 
@@ -463,6 +498,50 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
     })
   }
 
+  // Terapkan Seluruh Temuan AI Format Detector ke Form Scoring & Lembar Keputusan
+  const handleApplyAIToScoring = useCallback((report) => {
+    const targetAssignment = docModal.assignment || assignments[0]
+    if (!targetAssignment) return
+
+    const initialScores = {}
+    defaultReviewCriteria.forEach(c => {
+      const savedScore = targetAssignment.savedScores?.[c.id]
+      let defaultVal = savedScore?.score ?? (targetAssignment.totalScore ? Math.round(targetAssignment.totalScore) : 80)
+      let defaultComment = savedScore?.comment ?? ''
+
+      // Kriteria Format & Administrasi (Kriteria 1)
+      if (c.id === 1 || c.name.toLowerCase().includes('format')) {
+        defaultVal = report.complianceScore || 74
+        defaultComment = `Catatan AI Format: Terdeteksi ${report.summaryStats?.totalErrors || 11} kesalahan format penulisan Belmawa (${report.ringkasanUtama?.map(r => r.title).join('; ') || 'spasi teks, keterangan tabel/gambar, dan kelengkapan daftar isi'}).`
+      }
+
+      initialScores[c.id] = {
+        score: defaultVal,
+        comment: defaultComment,
+      }
+    })
+
+    const formatWeaknessesList = [
+      'Temuan Audit Format AI (Pedoman Belmawa):',
+      ...(report.ringkasanUtama?.map(r => `- ${r.title} (${r.detailCount} titik detail)`) || []),
+      '',
+      'Saran Istilah Asing & Tipografi AI:',
+      ...(report.saranPerbaikan?.slice(0, 5).map(s => `- ${s}`) || []),
+    ].join('\n')
+
+    setScoringModal({
+      isOpen: true,
+      assignment: targetAssignment,
+      criteria: defaultReviewCriteria,
+      scores: initialScores,
+      strengths: targetAssignment.strengths || (targetAssignment.status === 'completed' ? 'Gagasan sangat inovatif dan metodologi pengujian terencana baik.' : ''),
+      weaknesses: formatWeaknessesList,
+      comments: targetAssignment.comments || 'Wajib melakukan revisi format sesuai catatan AI Belmawa sebelum naskah final diunggah ke SIMBELMAWA.',
+      recommendation: (report.complianceScore || 74) < 80 ? 'revision' : (targetAssignment.recommendation || 'funded'),
+      reviewStatus: targetAssignment.reviewStatus || 'draft',
+    })
+  }, [docModal.assignment, assignments])
+
   const filteredAssignments = useMemo(() => {
     return assignments.filter(a => {
       const matchFilter = activeFilter === 'pending'
@@ -483,142 +562,143 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
     })
   }, [assignments, activeFilter, searchQuery])
 
+  const pendingAssignments = assignments.filter(a => a.status !== 'completed').length
+  const completedAssignments = assignments.filter(a => a.status === 'completed').length
+
   return (
     <div className="module-container">
-      {/* Header Dashboard Reviewer */}
+      {/* Header Dashboard Reviewer (pola sama dengan dashboard dosen) */}
       <section className="module-header">
         <div className="module-header-top">
           <div>
-            <div className="module-badge">MODUL REVIEWER PROPOSAL - UNIVERSITAS LAMPUNG</div>
-            <h1 className="module-title">Dashboard Penilaian Reviewer</h1>
+            <div className="module-badge">MODUL REVIEWER - UNIVERSITAS LAMPUNG</div>
+            <h1 className="module-title">Dashboard Reviewer PKM</h1>
             <p className="module-subtitle">
-              Antrean evaluasi proposal pasca batas waktu pengusulan (deadline). Lakukan scoring naskah berdasarkan rubrik standar Belmawa dan tetapkan rekomendasi kelayakan pendanaan.
+              Seleksi ide mahasiswa sesuai bidang Anda, nilai proposal dengan rubrik Belmawa, dan kirim rekomendasi kelayakan pendanaan.
             </p>
           </div>
-          <div style={{ textAlign: 'right' }}>
-            <span style={{ fontSize: '0.85rem', color: '#cbd5e1' }}>Reviewer Bertugas:</span>
-            <div style={{ fontWeight: 800, fontSize: '1.2rem', color: '#ffffff' }}>
-              {user?.name || 'Dr. Hendri Reviewer, M.Kom.'}
-            </div>
-            <div style={{ fontSize: '0.8rem', color: '#fbbf24' }}>
-              Klaster Penilai PKM Unila - SIMBELMAWA
-            </div>
-            <a
-              href="#dosen"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                marginTop: '0.45rem',
-                padding: '0.35rem 0.75rem',
-                background: '#1e3a8a',
-                color: '#ffffff',
-                border: '1px solid #60a5fa',
-                borderRadius: '0.35rem',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                textDecoration: 'none',
-                transition: 'all 0.15s ease',
-              }}
-              title="Beralih ke Dashboard Dosen Pembimbing"
-            >
-              <span>Buka Dashboard Dosen &rarr;</span>
-            </a>
+          <div className="rev-header-identity">
+            <span className="rev-header-identity-label">Reviewer Bertugas:</span>
+            <div className="rev-header-identity-name">{user?.name || 'Reviewer PKM'}</div>
+            {(user?.roles?.includes('dosen') || user?.role === 'admin') && (
+              <button
+                type="button"
+                className="rev-header-switch-btn"
+                onClick={() => onSwitchRole ? onSwitchRole('dosen') : (window.location.hash = '#dosen')}
+                title="Beralih ke Dashboard Dosen Pembimbing"
+              >
+                <GraduationCap size={14} />
+                <span>Buka Dashboard Dosen &rarr;</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Ringkasan Statistik Antrean */}
         <div className="stat-cards-grid">
           <div className="stat-box">
-            <div className="stat-box-label">Total Antrean Penugasan</div>
+            <div className="stat-box-label">Total Antrean Proposal</div>
             <div className="stat-box-value">
-              {overview.totalAssignments} <span style={{ fontSize: '1rem', color: '#94a3b8' }}>Proposal</span>
+              {overview.totalAssignments} <span className="rev-stat-unit">Proposal</span>
             </div>
-            <div className="stat-box-sub">Ditugaskan oleh Admin PKM Center</div>
+            <div className="stat-box-sub">Masuk otomatis sesuai bidang Anda</div>
           </div>
 
           <div className="stat-box">
-            <div className="stat-box-label">Belum Dinilai (Pending)</div>
+            <div className="stat-box-label">Belum Dinilai</div>
             <div className="stat-box-value" style={{ color: overview.pendingCount > 0 ? '#fbbf24' : '#ffffff' }}>
-              {overview.pendingCount} <span style={{ fontSize: '1rem', color: '#94a3b8' }}>Naskah</span>
+              {overview.pendingCount} <span className="rev-stat-unit">Naskah</span>
             </div>
             <div className="stat-box-sub">
-              {overview.pendingCount > 0 ? 'Segera dinilai sebelum batas akhir' : 'Tidak ada tunggakan'}
+              {overview.pendingCount > 0 ? 'Segera dinilai sebelum tenggat' : 'Tidak ada tunggakan'}
             </div>
           </div>
 
           <div className="stat-box">
-            <div className="stat-box-label">Sedang Dalam Proses (Draft)</div>
+            <div className="stat-box-label">Draf Penilaian</div>
             <div className="stat-box-value" style={{ color: '#60a5fa' }}>
-              {overview.inProgressCount} <span style={{ fontSize: '1rem', color: '#94a3b8' }}>Draf</span>
+              {overview.inProgressCount} <span className="rev-stat-unit">Draf</span>
             </div>
-            <div className="stat-box-sub">Tersimpan sementara di sistem</div>
+            <div className="stat-box-sub">Tersimpan, belum dikirim</div>
           </div>
 
           <div className="stat-box">
-            <div className="stat-box-label">Telah Difinalisasi</div>
+            <div className="stat-box-label">Selesai Dinilai</div>
             <div className="stat-box-value" style={{ color: '#34d399' }}>
-              {overview.completedCount} <span style={{ fontSize: '1rem', color: '#94a3b8' }}>Selesai</span>
+              {overview.completedCount} <span className="rev-stat-unit">Proposal</span>
             </div>
-            <div className="stat-box-sub">Keputusan rekomendasi terkirim</div>
+            <div className="stat-box-sub">Rekomendasi sudah terkirim</div>
           </div>
         </div>
       </section>
 
-      {/* Filter & Search Bar Antrean */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
-        <div className="modern-tabs" style={{ marginBottom: 0 }}>
+      {/* Tab tahap kerja reviewer */}
+      <nav className="modern-tabs" aria-label="Navigasi Reviewer">
+        {IDEA_SELECTION_ENABLED && (
           <button
-            className={`tab-btn ${activeFilter === 'all' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('all')}
+            type="button"
+            className={`tab-btn ${reviewTab === 'ide' ? 'active' : ''}`}
+            onClick={() => setReviewTab('ide')}
           >
-            Semua Antrean ({assignments.length})
+            <span>Seleksi Ide (Tahap 2)</span>
           </button>
-          <button
-            className={`tab-btn ${activeFilter === 'pending' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('pending')}
-          >
-            Perlu Dinilai ({assignments.filter(a => a.status !== 'completed').length})
-          </button>
-          <button
-            className={`tab-btn ${activeFilter === 'completed' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('completed')}
-          >
-            Sudah Selesai ({assignments.filter(a => a.status === 'completed').length})
-          </button>
-        </div>
+        )}
+        <button
+          type="button"
+          className={`tab-btn ${reviewTab === 'proposal' ? 'active' : ''}`}
+          onClick={() => { setReviewTab('proposal'); setSearchQuery('') }}
+        >
+          <span>Penilaian Proposal (Tahap 3)</span>
+          <span className="tab-badge">{pendingAssignments} Perlu Dinilai</span>
+        </button>
+      </nav>
 
+      {IDEA_SELECTION_ENABLED && reviewTab === 'ide' && <ReviewerIdeaSelection />}
+
+      {reviewTab === 'proposal' && (<>
+      {/* Pencarian & filter (pola dosen) */}
+      <div className="rev-filter-row">
         <input
           type="text"
-          placeholder="Cari proposal, ketua, skema, fakultas..."
+          className="rev-filter-search"
+          placeholder="Cari judul proposal, ketua, skema, atau fakultas..."
           value={searchQuery}
           onChange={e => setSearchQuery(e.target.value)}
-          style={{ minWidth: '260px', padding: '0.65rem 1rem', border: '1px solid #cbd5e1', borderRadius: '0.65rem', fontSize: '0.9rem' }}
         />
+        <select
+          className="rev-filter-select"
+          value={activeFilter}
+          onChange={e => setActiveFilter(e.target.value)}
+        >
+          <option value="all">Semua Antrean ({assignments.length})</option>
+          <option value="pending">Perlu Dinilai ({pendingAssignments})</option>
+          <option value="completed">Sudah Selesai ({completedAssignments})</option>
+        </select>
       </div>
 
       {/* Daftar Antrean Penilaian */}
       <section>
         <div style={{ display: 'grid', gap: '1.25rem' }}>
           {filteredAssignments.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '3rem', background: '#ffffff', borderRadius: '1rem', border: '1px dashed #cbd5e1' }}>
-              <p style={{ color: '#64748b' }}>Tidak ada antrean penilaian yang sesuai dengan kriteria pencarian.</p>
+            <div className="rev-empty-state">
+              <p>
+                {assignments.length === 0
+                  ? 'Belum ada proposal di antrean Anda. Proposal yang dikirim mahasiswa di bidang Anda akan muncul di sini.'
+                  : 'Tidak ada proposal yang sesuai pencarian.'}
+              </p>
             </div>
           ) : (
             filteredAssignments.map(item => (
               <article key={item.id} className="proposal-card-item">
                 <div className="proposal-card-item-header">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                     <span className="tag-scheme">{item.schemeCode}</span>
-                    <span style={{ fontSize: '0.85rem', color: '#64748b', fontWeight: 700 }}>
-                      Tim: <strong>{item.teamName}</strong>
+                    <span style={{ fontSize: '0.85rem', color: '#475569', fontWeight: 700 }}>
+                      {/^tim\b/i.test(item.teamName || '') ? item.teamName : `Tim: ${item.teamName || '-'}`}
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    {item.totalScore !== null && (
-                      <span style={{ background: '#0b2149', color: '#fbbf24', padding: '0.2rem 0.65rem', borderRadius: '0.35rem', fontWeight: 800, fontSize: '0.85rem' }}>
-                        Skor: {item.totalScore}
-                      </span>
+                    {item.totalScore != null && (
+                      <span className="rev-score-chip">Skor {item.totalScore}</span>
                     )}
                     <span className={`status-pill ${item.status}`}>
                       {item.status === 'completed' ? 'Selesai Dinilai' : item.status === 'in_progress' ? 'Draf Tersimpan' : 'Belum Dinilai'}
@@ -630,38 +710,45 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                   className="proposal-card-title"
                   onClick={() => openReviewWorkspace(item)}
                   style={{ cursor: 'pointer' }}
-                  title="Klik untuk membuka naskah proposal pada dedicated review workspace"
+                  title="Buka naskah proposal"
                 >
                   {item.proposalTitle}
                 </h3>
+                {item.abstract && (
+                  <p className="rev-card-abstract">{item.abstract}</p>
+                )}
 
                 <div className="proposal-card-meta">
-                  <span>Ketua Pengusul: <strong>{item.leaderName}</strong></span>
-                  <span>Fakultas: {item.faculty}</span>
-                  <span>Batas Waktu Review: <strong>{item.reviewDeadline || '18 Oktober 2026'}</strong></span>
-                  {item.recommendation && (
-                    <span>
-                      Rekomendasi: <strong style={{ textTransform: 'capitalize', color: item.recommendation === 'funded' ? '#059669' : item.recommendation === 'rejected' ? '#dc2626' : '#d97706' }}>{item.recommendation}</strong>
-                    </span>
-                  )}
-                </div>
-
-                <div style={{ background: '#f8fafc', padding: '0.85rem 1rem', borderRadius: '0.5rem', fontSize: '0.875rem', color: '#475569', marginBottom: '1.25rem', lineHeight: 1.5 }}>
-                  <strong>Ringkasan Abstrak:</strong> {item.abstract}
+                  <span>Ketua: <strong>{item.leaderName}</strong></span>
+                  <span>Fakultas: {item.faculty || '-'}</span>
+                  {item.fieldName && <span>Bidang: <strong>{item.fieldName}</strong></span>}
+                  {item.reviewDeadline && <span>Tenggat: <strong>{new Date(item.reviewDeadline).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}</strong></span>}
                 </div>
 
                 <div className="card-actions-row">
                   <button
+                    type="button"
                     className="btn-action secondary"
-                    onClick={() => openReviewWorkspace(item)}
+                    onClick={() => openReviewWorkspace(item, 'pdf')}
                   >
-                    Buka Naskah Proposal (PDF)
+                    <FileText size={14} />
+                    <span>Buka Naskah</span>
                   </button>
                   <button
+                    type="button"
+                    className="btn-action secondary"
+                    onClick={() => openReviewWorkspace(item, 'ai_check')}
+                    title="Cek format naskah terhadap pedoman Belmawa"
+                  >
+                    <Sparkles size={14} />
+                    <span>Cek Format</span>
+                  </button>
+                  <button
+                    type="button"
                     className={`btn-action ${item.status === 'completed' ? 'secondary' : 'primary'}`}
                     onClick={() => openScoringForm(item)}
                   >
-                    {item.status === 'completed' ? 'Lihat & Edit Penilaian' : 'Isi Form Scoring & Keputusan'}
+                    {item.status === 'completed' ? 'Lihat Penilaian' : 'Beri Penilaian'}
                   </button>
                 </div>
               </article>
@@ -669,6 +756,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
           )}
         </div>
       </section>
+      </>)}
 
       {/* MODAL FORM SCORING & RUBRIK PENILAIAN */}
       {scoringModal.isOpen && (
@@ -778,7 +866,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
               <h4 style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', marginBottom: '0.75rem', marginTop: '1.5rem' }}>
                 2. Evaluasi Kualitatif Naskah
               </h4>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.25rem' }}>
+              <div className="scoring-qualitative-grid">
                 <div>
                   <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#059669', marginBottom: '0.35rem' }}>
                     Kekuatan Proposal (Strengths):
@@ -895,7 +983,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                 title="Kembali ke Daftar Antrean Reviewer (Tekan Esc)"
               >
                 <ArrowLeft size={17} />
-                <span>Kembali ke Antrean</span>
+                <span className="hide-on-mobile">Antrean</span>
               </button>
 
               <div className="rev-topbar-divider" />
@@ -910,7 +998,11 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                   </h3>
                 </div>
                 <div className="rev-topbar-submeta">
-                  Ketua: <strong>{docModal.details?.leader}</strong> &bull; {docModal.details?.faculty} &bull; Tim <strong>{docModal.details?.team}</strong> &bull; Berkas: {docModal.details?.fileName || 'proposal-pkm.pdf'} ({docModal.details?.fileSize || 'Standar Belmawa'})
+                  {[
+                    docModal.details?.leader && `Ketua: ${docModal.details.leader}`,
+                    docModal.details?.faculty,
+                    docModal.details?.team && (/^tim\b/i.test(docModal.details.team) ? docModal.details.team : `Tim ${docModal.details.team}`),
+                  ].filter(Boolean).join(' · ')}
                 </div>
               </div>
             </div>
@@ -926,7 +1018,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                   title="Tampilan Viewer Dokumen PDF Resmi"
                 >
                   <FileText size={15} />
-                  <span>Naskah PDF</span>
+                  <span>Naskah</span>
                 </button>
                 <button
                   type="button"
@@ -935,7 +1027,16 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                   title="Lihat Intisari Bab Proposal"
                 >
                   <BookOpen size={15} />
-                  <span>Ringkasan Bab</span>
+                  <span>Ringkasan</span>
+                </button>
+                <button
+                  type="button"
+                  className={`rev-pill-btn ${docModal.viewMode === 'ai_check' ? 'active' : ''}`}
+                  onClick={() => setDocModal(prev => ({ ...prev, viewMode: 'ai_check' }))}
+                  title="Cek format naskah terhadap pedoman Belmawa"
+                >
+                  <Sparkles size={15} />
+                  <span>Cek Format</span>
                 </button>
               </div>
 
@@ -944,10 +1045,10 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                 href={docModal.details?.pdfUrl || '/docs/proposal-padivision-pkm-kc.pdf'}
                 download={docModal.details?.fileName || 'naskah-proposal.pdf'}
                 className="rev-topbar-action-link"
-                title="Unduh Berkas PDF Proposal Lengkap"
+                title="Unduh naskah PDF"
+                aria-label="Unduh naskah PDF"
               >
-                <Download size={15} />
-                <span className="hide-on-mobile">Unduh PDF</span>
+                <Download size={16} />
               </a>
 
               <a
@@ -955,10 +1056,10 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                 target="_blank"
                 rel="noopener noreferrer"
                 className="rev-topbar-action-link"
-                title="Buka Dokumen di Tab Browser Terpisah"
+                title="Buka naskah di tab baru"
+                aria-label="Buka naskah di tab baru"
               >
-                <ExternalLink size={15} />
-                <span className="hide-on-mobile">Tab Baru</span>
+                <ExternalLink size={16} />
               </a>
 
               {/* Tombol Toggle Panel Catatan */}
@@ -986,11 +1087,11 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                 onClick={() => openScoringForm(docModal.assignment)}
                 title="Buka Form Rubrik Penilaian & Skor Proposal"
               >
-                <Sparkles size={15} />
+                <ClipboardCheck size={15} />
                 <span>
-                  {docModal.assignment?.status === 'completed'
-                    ? `Skor: ${docModal.assignment.totalScore || 88}`
-                    : 'Form Penilaian'}
+                  {docModal.assignment?.status === 'completed' && docModal.assignment?.totalScore != null
+                    ? `Skor ${docModal.assignment.totalScore}`
+                    : 'Beri Penilaian'}
                 </span>
               </button>
             </div>
@@ -1162,7 +1263,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                         {/* Daftar Kartu Catatan */}
                         <div className="rev-drawer-list">
                           {filteredAnns.length === 0 ? (
-                            <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8', fontSize: '0.825rem' }}>
+                            <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b', fontSize: '0.825rem' }}>
                               Belum ada catatan pada kategori ini.<br />Tuliskan evaluasi pertama Anda pada form di atas.
                             </div>
                           ) : (
@@ -1222,11 +1323,67 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                   </>
                 )
               })()
+            ) : docModal.viewMode === 'ai_check' ? (
+              docModal.isSplitView ? (
+                /* SPLIT VIEW: Kiri PDF Viewer, Kanan AI Format Report */
+                <div className="ai-workspace-split">
+                  <div className="ai-workspace-split-pdf">
+                    <div className="rev-pdf-toolbar">
+                      <div className="rev-toolbar-shortcuts">
+                        <span className="rev-toolbar-label">Pratinjau Halaman Terkait:</span>
+                        <span style={{ color: '#ffffff', fontSize: '0.78rem', fontWeight: 800 }}>
+                          Fokus: Halaman {docModal.activePage}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="rev-page-shortcut-btn"
+                        style={{ marginLeft: 'auto', background: '#0284c7', color: '#ffffff', borderColor: '#0284c7' }}
+                        onClick={() => setDocModal(prev => ({ ...prev, isSplitView: false }))}
+                      >
+                        Layar Penuh AI &rarr;
+                      </button>
+                    </div>
+                    <div className="rev-iframe-wrapper">
+                      <iframe
+                        key={`${docModal.details?.pdfUrl}-split-p${docModal.activePage}`}
+                        src={`${docModal.details?.pdfUrl || '/docs/proposal-padivision-pkm-kc.pdf'}#page=${docModal.activePage}&toolbar=1&navpanes=0`}
+                        title={`Pratinjau PDF - ${docModal.details?.title}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="ai-workspace-split-report">
+                    <AIFormatDetector
+                      assignment={docModal.assignment}
+                      documentInfo={docModal.details}
+                      onJumpToPage={handleJumpToPage}
+                      onApplyToScoring={handleApplyAIToScoring}
+                      isSplitView={true}
+                      onToggleSplitView={() => setDocModal(prev => ({ ...prev, isSplitView: false }))}
+                    />
+                  </div>
+                </div>
+              ) : (
+                /* FULL VIEW AI FORMAT DETECTOR */
+                <div style={{ flex: 1, height: '100%', overflowY: 'auto', background: '#fbfbfc' }}>
+                  <AIFormatDetector
+                    assignment={docModal.assignment}
+                    documentInfo={docModal.details}
+                    onJumpToPage={(pageNum) => {
+                      handleJumpToPage(pageNum)
+                      setDocModal(prev => ({ ...prev, isSplitView: true }))
+                    }}
+                    onApplyToScoring={handleApplyAIToScoring}
+                    isSplitView={false}
+                    onToggleSplitView={() => setDocModal(prev => ({ ...prev, isSplitView: true }))}
+                  />
+                </div>
+              )
             ) : (
               /* VIEW MODE: RINGKASAN & INTISARI BAB */
               <div className="rev-summary-view">
                 <aside className="rev-summary-sidebar">
-                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0 0.5rem 0.5rem' }}>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0 0.5rem 0.5rem' }}>
                     Daftar Bab Naskah
                   </span>
                   {[
@@ -1248,7 +1405,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                     </button>
                   ))}
 
-                  <div style={{ marginTop: 'auto', paddingTop: '1rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div className="rev-summary-sidebar-footer">
                     <button
                       type="button"
                       className="btn-action secondary"
@@ -1264,13 +1421,13 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                   <div className="rev-summary-card">
                     {docModal.activeTab === 'abstrak' && (
                       <div>
-                        <span className="rev-scheme-tag" style={{ marginBottom: '0.75rem', display: 'inline-block' }}>
+                        <span className="rev-summary-badge">
                           Intisari Eksekutif
                         </span>
-                        <h4 style={{ margin: '0 0 1rem 0', color: '#f8fafc', fontSize: '1.25rem', fontWeight: 800 }}>
+                        <h4 className="rev-summary-heading">
                           Abstrak Proposal PKM
                         </h4>
-                        <div style={{ background: 'rgba(2, 132, 199, 0.1)', borderLeft: '4px solid #0284c7', padding: '1.25rem', borderRadius: '0.5rem', lineHeight: 1.7, fontStyle: 'italic', color: '#e0f2fe', fontSize: '0.95rem' }}>
+                        <div className="rev-summary-quote">
                           "{docModal.details?.abstract}"
                         </div>
                       </div>
@@ -1278,13 +1435,13 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
 
                     {docModal.activeTab === 'bab1' && (
                       <div>
-                        <span className="rev-scheme-tag" style={{ marginBottom: '0.75rem', display: 'inline-block' }}>
+                        <span className="rev-summary-badge">
                           Bab 1
                         </span>
-                        <h4 style={{ margin: '0 0 1rem 0', color: '#f8fafc', fontSize: '1.25rem', fontWeight: 800 }}>
+                        <h4 className="rev-summary-heading">
                           Pendahuluan & Urgensi Masalah
                         </h4>
-                        <p style={{ lineHeight: 1.8, fontSize: '0.95rem', color: '#cbd5e1' }}>
+                        <p className="rev-summary-text">
                           {docModal.details?.chapters?.bab1}
                         </p>
                       </div>
@@ -1292,13 +1449,13 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
 
                     {docModal.activeTab === 'bab2' && (
                       <div>
-                        <span className="rev-scheme-tag" style={{ marginBottom: '0.75rem', display: 'inline-block' }}>
+                        <span className="rev-summary-badge">
                           Bab 2
                         </span>
-                        <h4 style={{ margin: '0 0 1rem 0', color: '#f8fafc', fontSize: '1.25rem', fontWeight: 800 }}>
+                        <h4 className="rev-summary-heading">
                           Tinjauan Pustaka & Kebaruan Ide
                         </h4>
-                        <p style={{ lineHeight: 1.8, fontSize: '0.95rem', color: '#cbd5e1' }}>
+                        <p className="rev-summary-text">
                           {docModal.details?.chapters?.bab2}
                         </p>
                       </div>
@@ -1306,13 +1463,13 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
 
                     {docModal.activeTab === 'bab3' && (
                       <div>
-                        <span className="rev-scheme-tag" style={{ marginBottom: '0.75rem', display: 'inline-block' }}>
+                        <span className="rev-summary-badge">
                           Bab 3
                         </span>
-                        <h4 style={{ margin: '0 0 1rem 0', color: '#f8fafc', fontSize: '1.25rem', fontWeight: 800 }}>
+                        <h4 className="rev-summary-heading">
                           Tahapan Riset & Metode Pelaksanaan
                         </h4>
-                        <p style={{ lineHeight: 1.8, fontSize: '0.95rem', color: '#cbd5e1' }}>
+                        <p className="rev-summary-text">
                           {docModal.details?.chapters?.bab3}
                         </p>
                       </div>
@@ -1320,13 +1477,13 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
 
                     {docModal.activeTab === 'bab4' && (
                       <div>
-                        <span className="rev-scheme-tag" style={{ marginBottom: '0.75rem', display: 'inline-block' }}>
+                        <span className="rev-summary-badge">
                           Bab 4
                         </span>
-                        <h4 style={{ margin: '0 0 1rem 0', color: '#f8fafc', fontSize: '1.25rem', fontWeight: 800 }}>
+                        <h4 className="rev-summary-heading">
                           Rencana Anggaran Biaya (RAB) & Jadwal Kegiatan
                         </h4>
-                        <p style={{ lineHeight: 1.8, fontSize: '0.95rem', color: '#cbd5e1' }}>
+                        <p className="rev-summary-text">
                           {docModal.details?.chapters?.bab4}
                         </p>
                       </div>
@@ -1334,13 +1491,13 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
 
                     {docModal.activeTab === 'lampiran' && (
                       <div>
-                        <span className="rev-scheme-tag" style={{ marginBottom: '0.75rem', display: 'inline-block' }}>
+                        <span className="rev-summary-badge">
                           Lampiran
                         </span>
-                        <h4 style={{ margin: '0 0 1rem 0', color: '#f8fafc', fontSize: '1.25rem', fontWeight: 800 }}>
+                        <h4 className="rev-summary-heading">
                           Kelengkapan Dokumen & Surat Pernyataan
                         </h4>
-                        <p style={{ lineHeight: 1.8, fontSize: '0.95rem', color: '#cbd5e1' }}>
+                        <p className="rev-summary-text">
                           {docModal.details?.chapters?.lampiran}
                         </p>
                       </div>

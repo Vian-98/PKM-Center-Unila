@@ -1,15 +1,17 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   Layers, Users, GraduationCap, BookOpen, Bell, ArrowRight,
   CheckCircle2, Clock, Sparkles, FileText, ChevronRight,
-  FileEdit, UserPlus, Plus
+  FileEdit, UserPlus, Plus, X
 } from 'lucide-react'
+import { AIFormatDetector } from '../components/AIFormatDetector'
 import { loadStore, saveStore } from '../lib/dosenReviewerData'
 import { GlowCard } from '../components/ui/spotlight-card'
 import {
   authFetch, getNotifications, markNotificationsRead,
   statusLabel, statusTone, formatDateID, formatDateTimeID,
 } from '../lib/studentApi'
+import { getIncomingInvitationsForUser } from '../lib/teamInvitationData'
 
 const EMPTY = {
   student: {}, team: null, proposal: null, supervisor: null, reviewers: [],
@@ -27,6 +29,7 @@ function NotificationBell() {
   const [open, setOpen] = useState(false)
   const [items, setItems] = useState([])
   const [unread, setUnread] = useState(0)
+  const bellRef = useRef(null)
 
   const load = async () => {
     try {
@@ -39,6 +42,20 @@ function NotificationBell() {
   }
 
   useEffect(() => { load() }, [])
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (bellRef.current && !bellRef.current.contains(e.target)) {
+        setOpen(false)
+      }
+    }
+    if (open) {
+      document.addEventListener('mousedown', handleClickOutside)
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [open])
 
   const toggle = async () => {
     const next = !open
@@ -53,8 +70,14 @@ function NotificationBell() {
   }
 
   return (
-    <div className="student-bell-wrap">
-      <button type="button" className="student-bell-btn" onClick={toggle} aria-label="Notifikasi" title="Notifikasi">
+    <div className="student-bell-wrap" ref={bellRef}>
+      <button
+        type="button"
+        className={`student-bell-btn ${open ? 'active' : ''}`}
+        onClick={toggle}
+        aria-label="Notifikasi"
+        title="Notifikasi"
+      >
         <Bell size={18} />
         {unread > 0 && <span className="student-bell-count">{unread}</span>}
       </button>
@@ -66,7 +89,7 @@ function NotificationBell() {
           </div>
           <div className="student-bell-list">
             {items.length === 0 ? (
-              <div className="student-bell-empty">Belum ada notifikasi.</div>
+              <div className="student-bell-empty">Belum ada notifikasi baru.</div>
             ) : (
               items.map(n => (
                 <div key={n.id} className={`student-bell-item ${n.isRead ? '' : 'unread'}`}>
@@ -92,10 +115,19 @@ const getInitials = (name) => {
 }
 
 export function MahasiswaDashboard({ user }) {
+  const userKey = user?.email ? user.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : (user?.id || 'guest')
   const [activeTab, setActiveTab] = useState('ringkasan')
-  const [data, setData] = useState(() => loadStore('pkm_mhs_dashboard', EMPTY))
+  const [data, setData] = useState(() => loadStore(`pkm_mhs_dashboard_${userKey}`, EMPTY))
+  const [incomingInvites, setIncomingInvites] = useState(() => getIncomingInvitationsForUser(user))
+  const [showAiAuditModal, setShowAiAuditModal] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // Memicu render ulang setelah pilihan rencana PKM disimpan.
+  const [, setIntentVersion] = useState(0)
+
+  useEffect(() => {
+    setIncomingInvites(getIncomingInvitationsForUser(user))
+  }, [userKey, user])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -103,6 +135,9 @@ export function MahasiswaDashboard({ user }) {
 
   useEffect(() => {
     let alive = true
+    setData(loadStore(`pkm_mhs_dashboard_${userKey}`, EMPTY))
+    setLoading(true)
+
     async function load() {
       try {
         const result = await authFetch('/student/dashboard')
@@ -110,7 +145,7 @@ export function MahasiswaDashboard({ user }) {
         if (result?.data) {
           const merged = { ...EMPTY, ...result.data, stats: { ...EMPTY.stats, ...(result.data.stats || {}) } }
           setData(merged)
-          saveStore('pkm_mhs_dashboard', merged)
+          saveStore(`pkm_mhs_dashboard_${userKey}`, merged)
         }
         setError('')
       } catch (err) {
@@ -121,11 +156,27 @@ export function MahasiswaDashboard({ user }) {
     }
     load()
     return () => { alive = false }
-  }, [user])
+  }, [userKey])
 
-  const student = data.student || {}
+  const student = data.student && data.student.name ? data.student : (user ? {
+    name: user.name,
+    studentNumber: user.studentNumber || user.npm || '-',
+    faculty: user.faculty || 'Universitas Lampung',
+    studyProgram: user.studyProgram || user.department || 'S1'
+  } : {})
+
+  const localTeam = !data.team ? loadStore(`pkm_mhs_team_${userKey}`, null) : null
+  const team = data.team || (localTeam ? {
+    name: localTeam.name,
+    members: (localTeam.members || []).map((m, idx) => ({
+      studentId: `mem-${idx}`,
+      name: m.name,
+      studentNumber: m.npm,
+      memberRole: m.role?.includes('Ketua') ? 'leader' : 'member'
+    }))
+  } : null)
+
   const proposal = data.proposal
-  const team = data.team
   const supervisor = data.supervisor
   const stats = data.stats || {}
   const steps = data.stepper || EMPTY.stepper
@@ -137,6 +188,24 @@ export function MahasiswaDashboard({ user }) {
   const currentStageName = activeStepIdx !== -1
     ? (steps[activeStepIdx]?.label || 'Draft Usulan')
     : (doneCount > 0 ? `${steps[doneCount - 1]?.label || 'Lolos Belmawa'} (Lolos)` : 'Draft Usulan')
+  // Mahasiswa yang belum punya usulan maupun rekan tim ditanya dulu rencananya.
+  // Rencana mahasiswa di PKM: 'ketua' (mengusulkan proposal) atau 'anggota' (bergabung ke tim lain).
+  // Disimpan per periode, jadi anggota tahun ini akan ditanya lagi pada periode berikutnya.
+  const periodKey = data.period?.id || data.period?.year || 'aktif'
+  const intentKey = `pkm_mhs_intent_${userKey}_${periodKey}`
+  const pkmIntent = loadStore(intentKey, '')
+  const hasTeamMates = (team?.members?.length || 0) > 1
+  const showIntentQuestion = !loading && !error && !proposal && !hasTeamMates && !pkmIntent
+  const chooseIntent = (intent) => {
+    saveStore(intentKey, intent)
+    setIntentVersion(v => v + 1)
+    window.location.hash = intent === 'anggota' ? '#mahasiswa/lowongan' : '#mahasiswa/ajukan-proposal'
+  }
+  const resetIntent = () => {
+    saveStore(intentKey, '')
+    setIntentVersion(v => v + 1)
+  }
+
   const progressPercent = steps.length > 0 ? Math.round(((doneCount + (activeStepIdx !== -1 ? 0.5 : 0)) / steps.length) * 100) : 20
 
   return (
@@ -156,12 +225,100 @@ export function MahasiswaDashboard({ user }) {
 
         <div className="student-portal-header-actions">
           <NotificationBell />
-          <a className="btn-portal-create" href="#ajukan-proposal">
-            <Plus size={16} />
-            <span>Ajukan Proposal Baru</span>
+          <a className="btn-portal-create" href="#mahasiswa/ajukan-proposal">
+            {proposal ? <FileEdit size={16} /> : <Plus size={16} />}
+            <span>{proposal ? 'Kirim Revisi Draft' : 'Ajukan Proposal Baru'}</span>
           </a>
         </div>
       </header>
+
+      {showIntentQuestion && (
+        <div className="intent-overlay" role="dialog" aria-modal="true" aria-labelledby="intent-title">
+          <div className="intent-dialog">
+            <span className="intent-eyebrow">Langkah pertama</span>
+            <h2 id="intent-title">Apa rencana Anda di PKM tahun ini?</h2>
+            <p className="intent-sub">Pilih salah satu supaya kami arahkan ke langkah yang tepat. Pilihan ini bisa diubah nanti.</p>
+            <button type="button" className="intent-option" onClick={() => chooseIntent('ketua')}>
+              <span className="intent-icon"><FileEdit size={20} /></span>
+              <span className="intent-text">
+                <strong>Mengusulkan proposal</strong>
+                <small>Saya punya ide dan ingin menjadi ketua tim pengusul.</small>
+              </span>
+              <ChevronRight size={18} className="intent-arrow" />
+            </button>
+            <button type="button" className="intent-option" onClick={() => chooseIntent('anggota')}>
+              <span className="intent-icon"><Users size={20} /></span>
+              <span className="intent-text">
+                <strong>Menjadi anggota kelompok</strong>
+                <small>Saya ingin bergabung ke tim yang sedang mencari anggota.</small>
+              </span>
+              <ChevronRight size={18} className="intent-arrow" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {pkmIntent && !proposal && !hasTeamMates && (
+        <div className="intent-banner">
+          <span className="intent-icon">{pkmIntent === 'anggota' ? <Users size={18} /> : <FileEdit size={18} />}</span>
+          <div className="intent-banner-text">
+            {pkmIntent === 'anggota' ? (<>
+              <strong>Anda belum bergabung ke tim</strong>
+              <span>Cari tim yang sedang membuka lowongan anggota di Bursa Lowongan.</span>
+            </>) : (<>
+              <strong>Rencana Anda: mengusulkan proposal</strong>
+              <span>Lanjutkan mengisi usulan, atau ubah pilihan bila ingin bergabung ke tim orang lain.</span>
+            </>)}
+          </div>
+          <div className="intent-banner-actions">
+            {pkmIntent === 'anggota'
+              ? <a className="btn-action primary" href="#mahasiswa/lowongan">Cari Tim</a>
+              : <a className="btn-action primary" href="#mahasiswa/ajukan-proposal">Ajukan Proposal</a>}
+            <button type="button" className="intent-banner-link" onClick={resetIntent}>Ubah pilihan</button>
+          </div>
+        </div>
+      )}
+
+      {/* Alert Banner Undangan Tim Masuk */}
+      {incomingInvites.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+            border: '1.5px solid #93c5fd',
+            borderRadius: '16px',
+            padding: '1rem 1.25rem',
+            marginBottom: '1.5rem',
+            gap: '1rem',
+            flexWrap: 'wrap',
+            boxShadow: '0 4px 14px rgba(0, 113, 227, 0.08)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{ width: 40, height: 40, borderRadius: '10px', background: '#0071e3', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <UserPlus size={20} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 800, color: '#1e3a8a', fontSize: '0.98rem' }}>
+                Undangan Bergabung ke Tim PKM Baru!
+              </div>
+              <div style={{ fontSize: '0.82rem', color: '#334155', marginTop: '0.15rem' }}>
+                Anda diundang oleh <strong>{incomingInvites[0]?.senderName}</strong> untuk bergabung ke dalam <strong>{incomingInvites[0]?.teamName}</strong>.
+              </div>
+            </div>
+          </div>
+          <a
+            href="#mahasiswa/tim"
+            className="btn-action primary"
+            style={{ padding: '0.55rem 1.15rem', fontSize: '0.84rem', gap: '0.4rem', textDecoration: 'none' }}
+          >
+            <span>Tinjau & Tanggapi di Manajemen Tim</span>
+            <ArrowRight size={14} />
+          </a>
+        </div>
+      )}
 
       {/* 4-Column Symmetrical Spotlight Stat Cards Grid (Light Frosted Glass) */}
       <div className="student-metric-grid">
@@ -209,7 +366,7 @@ export function MahasiswaDashboard({ user }) {
               <span className="truncate">{team?.name || 'Tim PKM Unila'}</span>
             </div>
           </div>
-          <a href="#tim" className="metric-card-link">
+          <a href="#mahasiswa/tim" className="metric-card-link">
             <span>Kelola Tim Usulan</span>
             <ArrowRight size={13} />
           </a>
@@ -234,7 +391,7 @@ export function MahasiswaDashboard({ user }) {
               <span className="truncate">{supervisor ? (supervisor.studyProgram || 'Disetujui') : 'Pilih pada usulan'}</span>
             </div>
           </div>
-          <a href="#ajukan-proposal" className="metric-card-link">
+          <a href="#mahasiswa/ajukan-proposal" className="metric-card-link">
             <span>{supervisor ? 'Detail Pembimbing' : 'Pilih Pembimbing'}</span>
             <ArrowRight size={13} />
           </a>
@@ -258,7 +415,7 @@ export function MahasiswaDashboard({ user }) {
               <span className="truncate">{stats.feedbackCount ? `${stats.feedbackCount} Catatan Revisi` : 'Kemajuan Terverifikasi'}</span>
             </div>
           </div>
-          <a href="#logbook" className="metric-card-link">
+          <a href="#mahasiswa/logbook" className="metric-card-link">
             <span>Buka Catatan Logbook</span>
             <ArrowRight size={13} />
           </a>
@@ -385,6 +542,17 @@ export function MahasiswaDashboard({ user }) {
                         <span>Bidang: {proposal.fieldOfStudy}</span>
                       </div>
                     )}
+                    {proposal.latestDocument ? (
+                      <div className="bento-meta-chip" title="Draf Terkini">
+                        <FileText size={14} color="#059669" />
+                        <span>Draft v{proposal.latestDocument.versionNumber}: {proposal.latestDocument.fileName}</span>
+                      </div>
+                    ) : proposal.draftCount ? (
+                      <div className="bento-meta-chip" title="Total Draf">
+                        <FileText size={14} color="#059669" />
+                        <span>{proposal.draftCount} Versi Draf</span>
+                      </div>
+                    ) : null}
                   </div>
 
                   {proposal.abstract ? (
@@ -404,11 +572,24 @@ export function MahasiswaDashboard({ user }) {
                   )}
 
                   <div className="bento-hero-actions">
-                    <a className="btn-action primary" href="#ajukan-proposal">
+                    <a className="btn-action primary" href="#mahasiswa/ajukan-proposal">
                       <FileEdit size={15} />
-                      <span>Edit / Lanjutkan Usulan</span>
+                      <span>Kirim Revisi Draft Naskah</span>
                     </a>
-                    <a className="btn-action secondary" href="#logbook">
+                    <button
+                      type="button"
+                      className="btn-action secondary"
+                      style={{ background: '#fef2f2', borderColor: '#fca5a5', color: '#b91c1c', fontWeight: 700 }}
+                      onClick={() => setShowAiAuditModal(true)}
+                      title="Lihat hasil deteksi format AI agar tahu persis bagian mana yang perlu diperbaiki"
+                    >
+                      <Sparkles size={15} color="#dc2626" />
+                      <span>Cek Format AI</span>
+                      <span style={{ background: '#dc2626', color: '#fff', fontSize: '0.68rem', padding: '0.1rem 0.4rem', borderRadius: '9999px', fontWeight: 800 }}>
+                        {proposal?.schemeCode === 'PKM-KC' ? 5 : 11} Temuan
+                      </span>
+                    </button>
+                    <a className="btn-action secondary" href="#mahasiswa/logbook">
                       <BookOpen size={15} />
                       <span>Buka Logbook Digital</span>
                     </a>
@@ -435,7 +616,7 @@ export function MahasiswaDashboard({ user }) {
                   <p style={{ color: '#64748b', fontSize: '0.9rem', maxWidth: 460, margin: '0 auto 1.25rem', lineHeight: 1.5 }}>
                     Mulai susun usulan PKM pertama tim Anda melalui formulir bertahap 3-langkah yang mudah dan terpandu.
                   </p>
-                  <a className="btn-action primary" href="#ajukan-proposal">
+                  <a className="btn-action primary" href="#mahasiswa/ajukan-proposal">
                     <Plus size={16} />
                     <span>Ajukan Proposal Baru</span>
                   </a>
@@ -481,7 +662,7 @@ export function MahasiswaDashboard({ user }) {
                     <div className="bento-empty-desc">
                       Pilih dosen pendamping untuk mengesahkan dan memvalidasi usulan PKM tim Anda.
                     </div>
-                    <a className="bento-cta-btn" href="#ajukan-proposal">
+                    <a className="bento-cta-btn" href="#mahasiswa/ajukan-proposal">
                       <Plus size={13} />
                       <span>Pilih Dosen Pembimbing</span>
                     </a>
@@ -503,7 +684,7 @@ export function MahasiswaDashboard({ user }) {
                       </span>
                     </div>
                   </div>
-                  <a href="#tim" className="bento-header-link" title="Kelola Anggota Tim">
+                  <a href="#mahasiswa/tim" className="bento-header-link" title="Kelola Anggota Tim">
                     <span>Kelola</span>
                     <ChevronRight size={13} />
                   </a>
@@ -548,7 +729,7 @@ export function MahasiswaDashboard({ user }) {
                 {(!team?.members || team.members.length < 3) && (
                   <div style={{ marginTop: '0.75rem', paddingTop: '0.65rem', borderTop: '0.5px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.75rem', color: '#64748b' }}>
                     <span>Disarankan 3–5 anggota tim</span>
-                    <a href="#caritim" className="bento-header-link">
+                    <a href="#mahasiswa/caritim" className="bento-header-link">
                       <UserPlus size={13} />
                       <span>Cari Rekan</span>
                     </a>
@@ -595,7 +776,7 @@ export function MahasiswaDashboard({ user }) {
                   </div>
                 </div>
 
-                <a className="btn-action secondary" href="#logbook" style={{ width: '100%', boxSizing: 'border-box' }}>
+                <a className="btn-action secondary" href="#mahasiswa/logbook" style={{ width: '100%', boxSizing: 'border-box' }}>
                   <Plus size={14} />
                   <span>Tambah Catatan Logbook</span>
                 </a>
@@ -637,8 +818,18 @@ export function MahasiswaDashboard({ user }) {
               )}
 
               {proposal.status === 'revision' && (
-                <div className="student-message-box" style={{ borderLeftColor: '#f59e0b' }}>
-                  Usulan Anda memerlukan revisi. Buka logbook atau pesan untuk melihat catatan lengkap dari pembimbing/reviewer.
+                <div className="student-message-box" style={{ borderLeftColor: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+                  <div>
+                    <strong>Usulan Memerlukan Revisi Format:</strong> Terdeteksi ketidaksesuaian format pedoman Belmawa (spasi paragraf, keterangan gambar/tabel, atau istilah asing).
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-action primary"
+                    style={{ background: '#dc2626', borderColor: '#dc2626', fontSize: '0.8rem', padding: '0.4rem 0.85rem' }}
+                    onClick={() => setShowAiAuditModal(true)}
+                  >
+                    <span>Buka Rincian Kesalahan AI &rarr;</span>
+                  </button>
                 </div>
               )}
             </article>
@@ -660,7 +851,7 @@ export function MahasiswaDashboard({ user }) {
                 <div key={s.id} className="guidance-card">
                   <div className="guidance-card-date">Tahap {s.stageOrder}</div>
                   <div className="guidance-card-agenda">{s.name}</div>
-                  <div className="guidance-card-loc">{formatDateID(s.startDate)} — {formatDateID(s.endDate)}</div>
+                  <div className="guidance-card-loc">{formatDateID(s.startDate)} - {formatDateID(s.endDate)}</div>
                   <span className={`status-pill ${s.status === 'active' ? 'in_progress' : s.status === 'completed' ? 'completed' : 'pending'}`}>
                     {s.status === 'active' ? 'Sedang Berjalan' : s.status === 'completed' ? 'Selesai' : 'Menunggu'}
                   </span>
@@ -691,6 +882,52 @@ export function MahasiswaDashboard({ user }) {
             </>
           )}
         </section>
+      )}
+
+      {/* Modal Laporan Deteksi Format AI untuk Mahasiswa */}
+      {showAiAuditModal && (
+        <div className="modal-overlay" onClick={() => setShowAiAuditModal(false)}>
+          <div
+            className="modal-dialog modal-dialog-large"
+            style={{ maxWidth: '980px', height: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+            onClick={e => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem 1.5rem', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <div style={{ width: 34, height: 34, borderRadius: 8, background: '#fef2f2', color: '#dc2626', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Sparkles size={18} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                    Laporan Audit Format AI (Panduan Revisi Mahasiswa)
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>
+                    Periksa detail titik kesalahan format dan istilah asing di bawah ini agar naskah lolos seleksi Belmawa 2026.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="modal-close-btn"
+                style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#64748b', padding: '0.2rem 0.5rem' }}
+                onClick={() => setShowAiAuditModal(false)}
+              >
+                &times;
+              </button>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto' }}>
+              <AIFormatDetector
+                assignment={{
+                  id: proposal?.id || 'rev-02',
+                  schemeCode: proposal?.schemeCode || 'PKM-RE',
+                  proposalTitle: proposal?.title || 'Laporan PKM-RE Unila',
+                }}
+                showTopControls={true}
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
