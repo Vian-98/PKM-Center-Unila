@@ -59,8 +59,6 @@ export function DesktopSidebarLayout({ user, active, routePrefix, onLogout, onSw
         return [
           { label: 'Kelola Data', href: '#admin', icon: <FolderCog size={17} /> },
           { label: 'Verifikasi KTM (Admin Akun)', href: '#admin-akun', icon: <UserCheck size={17} /> },
-          { label: 'Portal Dosen', href: '#dosen', icon: <GraduationCap size={17} /> },
-          { label: 'Portal Reviewer', href: '#reviewer', icon: <Scale size={17} /> },
           { label: 'Pusat Pesan', href: '#admin/pesan', icon: <MessageSquare size={17} /> },
         ]
       case 'mahasiswa':

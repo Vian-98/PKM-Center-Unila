@@ -83,6 +83,7 @@ func main() {
 	api.GET("/content", content.ListPublic)
 	api.GET("/content/:id", content.GetPublic)
 	api.GET("/timeline", timeline.List)
+	api.GET("/periods/active", periods.Active) // periode yang sedang dibuka (publik, untuk beranda)
 	api.GET("/pedoman", pedoman.List)
 	api.GET("/portfolio", portfolio.List)
 	api.GET("/stats", stats.List)
@@ -427,14 +428,18 @@ func seedInfo(db *gorm.DB) {
 		Year, Order        int
 		Stage, Label, Note string
 	}{
-		// 2026
-		{2026, 1, "Sosialisasi & orientasi skema", "Januari - Februari 2026", "Pengenalan skema PKM dan sesi tanya jawab bagi calon pengusul."},
-		{2026, 2, "Pendampingan penyusunan proposal", "Februari - Maret 2026", "Kelas intensif, klinik proposal, dan konsultasi per kelompok."},
-		{2026, 3, "Pengusulan proposal (submit)", "Akhir Maret 2026", "Pengajuan proposal melalui sistem SIMBELMAWA."},
-		{2026, 4, "Review & penilaian proposal", "April 2026", "Penilaian oleh reviewer internal dan tingkat nasional."},
-		{2026, 5, "Penetapan proposal didanai", "Mei 2026", "Pengumuman proposal yang lolos pendanaan."},
-		{2026, 6, "Pelaksanaan & monitoring", "Juni - Oktober 2026", "Pelaksanaan kegiatan, monitoring, dan pelaporan kemajuan."},
-		{2026, 7, "PIMNAS", "November 2026", "Pekan Ilmiah Mahasiswa Nasional."},
+		// 2027: alur 5 tahap PKM Center Unila. Tanggal "Jadwal menyusul" diperbarui admin lewat tab Timeline.
+		{2027, 1, "Sosialisasi", "30 November 2026", "Sosialisasi PKM 2027 kepada perwakilan mahasiswa."},
+		{2027, 2, "Seleksi ide, pembentukan tim, dan pencarian pembimbing", "Jadwal menyusul", "Ide diseleksi reviewer sesuai bidang; ide yang lolos lanjut membentuk tim dan mencari dosen pembimbing."},
+		{2027, 3, "Seleksi proposal (internal Unila)", "Jadwal menyusul", "Seleksi proposal tingkat universitas."},
+		{2027, 4, "Review dan penilaian proposal", "Jadwal menyusul", "Penilaian proposal oleh reviewer."},
+		{2027, 5, "Penetapan Lolos Tahap Pendanaan", "Jadwal menyusul", "Penetapan proposal yang lolos ke tahap pendanaan Belmawa."},
+		// 2026: 5 tahap yang sama. Tanggalnya diisi dari jadwal tahapan periode PKM 2026 (lihat seedV2).
+		{2026, 1, "Sosialisasi", "Jadwal menyusul", "Peluncuran dan sosialisasi PKM 2026."},
+		{2026, 2, "Seleksi ide, pembentukan tim, dan pencarian pembimbing", "Jadwal menyusul", "Ide diseleksi reviewer sesuai bidang; ide yang lolos lanjut membentuk tim dan mencari dosen pembimbing."},
+		{2026, 3, "Seleksi proposal (internal Unila)", "Jadwal menyusul", "Seleksi proposal tingkat universitas dan pengunggahan ke SIMBELMAWA."},
+		{2026, 4, "Review dan penilaian proposal", "Jadwal menyusul", "Penilaian proposal oleh reviewer."},
+		{2026, 5, "Penetapan Lolos Tahap Pendanaan", "Jadwal menyusul", "Penetapan proposal yang lolos ke tahap pendanaan Belmawa."},
 		// 2025
 		{2025, 1, "Sosialisasi & orientasi skema", "Januari 2025", "Pengenalan skema PKM dan sesi tanya jawab bagi calon pengusul."},
 		{2025, 2, "Pendampingan penyusunan proposal", "Januari - Februari 2025", "Kelas intensif dan klinik proposal."},
@@ -452,6 +457,14 @@ func seedInfo(db *gorm.DB) {
 		{2024, 6, "Pelaksanaan & monitoring", "Mei - Oktober 2024", "Pelaksanaan kegiatan dan monitoring pendanaan."},
 		{2024, 7, "PIMNAS", "November 2024", "Pekan Ilmiah Mahasiswa Nasional."},
 	}
+	// Timeline 2026 kini memakai 5 tahap yang sama dengan beranda. Hapus tahapan seed lama 2026
+	// (7 tahap) dan samakan nama tahap terakhir yang diganti.
+	db.Where("year = ? AND stage IN ?", 2026, []string{
+		"Sosialisasi & orientasi skema", "Pendampingan penyusunan proposal", "Pengusulan proposal (submit)",
+		"Review & penilaian proposal", "Penetapan proposal didanai", "Pelaksanaan & monitoring", "PIMNAS",
+	}).Delete(&models.Timeline{})
+	db.Model(&models.Timeline{}).Where("stage = ?", "Penetapan kelolosan ke Belmawa").Update("stage", "Penetapan Lolos Tahap Pendanaan")
+	db.Exec("UPDATE pkm_periods SET stage_dates = REPLACE(stage_dates::text, ?, ?)::jsonb WHERE stage_dates::text LIKE ?", `"Penetapan kelolosan ke Belmawa"`, `"Penetapan Lolos Tahap Pendanaan"`, "%Penetapan kelolosan ke Belmawa%")
 	for _, s := range stages {
 		var existing models.Timeline
 		err := db.Where("year = ? AND stage = ?", s.Year, s.Stage).First(&existing).Error
@@ -601,6 +614,22 @@ func seedV2(db *gorm.DB) {
 	} else if err != nil {
 		log.Printf("seed periode cek gagal: %v", err)
 		return
+	}
+
+	// --- JADWAL TAHAPAN TIMELINE PKM 2026 ---
+	// Mengikuti lini masa resmi PKM 2026 (Surat Tawaran PKM 2026 dan jadwal pelaksanaan
+	// skema pendanaan, surat 1792/DST/B2/DT.01.00/2026). Hanya diisi bila periode belum
+	// punya jadwal, jadi isian admin tidak tertimpa. Periode aktif ikut memperbarui timeline.
+	// Jadwal dari seed versi sebelumnya (7 tahap lama) dikosongkan agar diisi ulang.
+	db.Exec("UPDATE pkm_periods SET stage_dates = '[]'::jsonb WHERE id = ? AND stage_dates::text LIKE ?", period.ID, "%Pendampingan penyusunan proposal%")
+	if err := handlers.SeedPeriodStageDates(db, period.ID, []handlers.StageDateSeed{
+		{Stage: "Sosialisasi", Start: "2026-03-09", End: "2026-03-12"},
+		{Stage: "Seleksi ide, pembentukan tim, dan pencarian pembimbing", Start: "2026-03-09", End: "2026-04-09"},
+		{Stage: "Seleksi proposal (internal Unila)", Start: "2026-03-09", End: "2026-04-09"},
+		{Stage: "Review dan penilaian proposal", Start: "2026-04-10", End: "2026-04-30"},
+		{Stage: "Penetapan Lolos Tahap Pendanaan", Start: "2026-05-22"},
+	}); err != nil {
+		log.Printf("seed jadwal tahapan periode gagal: %v", err)
 	}
 
 	// --- TAHAPAN PKM ---

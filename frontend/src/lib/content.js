@@ -331,17 +331,18 @@ export function useApi(path, fallback) {
 }
 
 export const fallbackTimeline = [
-  // 2026: Lini masa resmi (Surat Tawaran PKM 2026 No. 5/DST/B2/R/DT.01.00/2026)
-  { id: 101, year: 2026, order: 1, stage: 'Peluncuran PKM 2026', label: '9 Maret 2026', note: 'Peluncuran resmi PKM 2026 melalui portal SIMBELMAWA.' },
-  { id: 102, year: 2026, order: 2, stage: 'Sosialisasi program', label: '12 Maret 2026', note: 'Sosialisasi PKM 2026 kepada perguruan tinggi.' },
-  { id: 103, year: 2026, order: 3, stage: 'Seleksi internal & pengusulan', label: '9 Maret – 9 April 2026', note: 'Pendaftaran dan pengunggahan proposal melalui SIMBELMAWA.' },
-  { id: 104, year: 2026, order: 4, stage: 'Penilaian proposal', label: 'April 2026', note: 'Penilaian proposal oleh reviewer tingkat nasional.' },
-  { id: 105, year: 2026, order: 5, stage: 'Pengumuman pendanaan', label: '7 Mei 2026', note: 'Pengumuman proposal yang lolos pendanaan.' },
-  { id: 106, year: 2026, order: 6, stage: 'Pelaksanaan kegiatan', label: '7 Mei – 11 September 2026', note: 'Pelaksanaan kegiatan PKM dan monitoring.' },
-  { id: 107, year: 2026, order: 7, stage: 'PKP2 (Penilaian Kemajuan)', label: '18 – 22 Agustus 2026', note: 'Penilaian kemajuan pelaksanaan kegiatan.' },
-  { id: 108, year: 2026, order: 8, stage: 'Unggah laporan akhir', label: '11 – 25 September 2026', note: 'Pengunggahan laporan akhir kegiatan.' },
-  { id: 109, year: 2026, order: 9, stage: 'Pengumuman PIMNAS', label: '28 September 2026', note: 'Pengumuman tim yang lolos PIMNAS.' },
-  { id: 110, year: 2026, order: 10, stage: 'PIMNAS', label: '19 – 24 Oktober 2026', note: 'Pekan Ilmiah Mahasiswa Nasional.' },
+  // 2027: Alur 5 tahap PKM Center Unila (tanggal diatur admin melalui tab Timeline)
+  { id: 1, year: 2027, order: 1, stage: 'Sosialisasi', label: '30 November 2026', note: 'Sosialisasi PKM 2027 kepada perwakilan mahasiswa.' },
+  { id: 2, year: 2027, order: 2, stage: 'Seleksi ide, pembentukan tim, dan pencarian pembimbing', label: 'Jadwal menyusul', note: 'Ide diseleksi reviewer sesuai bidang; ide yang lolos lanjut membentuk tim dan mencari dosen pembimbing.' },
+  { id: 3, year: 2027, order: 3, stage: 'Seleksi proposal (internal Unila)', label: 'Jadwal menyusul', note: 'Seleksi proposal tingkat universitas.' },
+  { id: 4, year: 2027, order: 4, stage: 'Review dan penilaian proposal', label: 'Jadwal menyusul', note: 'Penilaian proposal oleh reviewer.' },
+  { id: 5, year: 2027, order: 5, stage: 'Penetapan Lolos Tahap Pendanaan', label: 'Jadwal menyusul', note: 'Penetapan proposal yang lolos ke tahap pendanaan Belmawa.' },
+  // 2026: 5 tahap PKM Center Unila, tanggal mengikuti lini masa resmi PKM 2026 (Belmawa)
+  { id: 101, year: 2026, order: 1, stage: 'Sosialisasi', label: '9 – 12 Maret 2026', note: 'Peluncuran dan sosialisasi PKM 2026.' },
+  { id: 102, year: 2026, order: 2, stage: 'Seleksi ide, pembentukan tim, dan pencarian pembimbing', label: '9 Maret – 9 April 2026', note: 'Ide diseleksi reviewer sesuai bidang; ide yang lolos lanjut membentuk tim dan mencari dosen pembimbing.' },
+  { id: 103, year: 2026, order: 3, stage: 'Seleksi proposal (internal Unila)', label: '9 Maret – 9 April 2026', note: 'Seleksi proposal tingkat universitas dan pengunggahan ke SIMBELMAWA.' },
+  { id: 104, year: 2026, order: 4, stage: 'Review dan penilaian proposal', label: '10 – 30 April 2026', note: 'Penilaian proposal oleh reviewer.' },
+  { id: 105, year: 2026, order: 5, stage: 'Penetapan Lolos Tahap Pendanaan', label: '22 Mei 2026', note: 'Penetapan proposal yang lolos ke tahap pendanaan Belmawa.' },
   // 2025
   { id: 201, year: 2025, order: 1, stage: 'Sosialisasi & orientasi skema', label: 'Januari 2025', note: 'Pengenalan skema PKM dan sesi tanya jawab bagi calon pengusul.' },
   { id: 202, year: 2025, order: 2, stage: 'Pendampingan penyusunan proposal', label: 'Januari - Februari 2025', note: 'Kelas intensif dan klinik proposal.' },
@@ -388,4 +389,4 @@ export const schemeNames = {
   'PKM-AI': 'Artikel Ilmiah',
   'PKM-RE': 'Riset Eksakta',
   'PKM-RSH': 'Riset Sosial Humaniora',
-}
+}

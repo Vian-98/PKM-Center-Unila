@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { GlowCard } from '../components/GlowCard'
 import { HeroBrandLogo } from '../components/brand/HeroBrandLogo'
-import { useContent, fallbackNews, useTimeline, usePedoman, formatDate, hideBrokenImage } from '../lib/content'
+import { useContent, fallbackNews, fallbackGallery, useTimeline, useApi, usePedoman, formatDate, hideBrokenImage } from '../lib/content'
 
 function HeroSection({ onMulaiAjukan }) {
   return (
@@ -104,19 +104,30 @@ function Ecosystem() {
   )
 }
 
+// Tahapan cadangan jika API dan data timeline belum tersedia.
+const DEFAULT_STAGES = [
+  { stage: 'Sosialisasi', label: '30 November 2026' },
+  { stage: 'Seleksi ide, pembentukan tim, dan pencarian pembimbing', label: 'Jadwal menyusul' },
+  { stage: 'Seleksi proposal (internal Unila)', label: 'Jadwal menyusul' },
+  { stage: 'Review dan penilaian proposal', label: 'Jadwal menyusul' },
+  { stage: 'Penetapan Lolos Tahap Pendanaan', label: 'Jadwal menyusul' },
+]
+
 function Timeline() {
   const timeline = useTimeline()
-  const items2025 = timeline.filter((t) => t.year === 2025).sort((a, b) => a.order - b.order).slice(0, 4)
-  const shown = items2025.length ? items2025 : [
-    { stage: 'Pendaftaran & Pengajuan', label: '12 Mei – 14 Juni 2025', note: 'SEDANG BERLANGSUNG' },
-    { stage: 'Seleksi Administrasi', label: '16 – 20 Juni 2025', note: 'TAHAP 2' },
-    { stage: 'Review & Perbaikan', label: '23 Juni – 11 Juli 2025', note: 'TAHAP 3' },
-    { stage: 'Pengumuman Internal', label: '18 Juli 2025', note: 'TAHAP 4' },
-  ]
+  const activePeriod = useApi('/periods/active', null)
+  // Ikuti tahun periode yang sedang dibuka; bila belum ada timeline-nya, pakai tahun terbaru.
+  // Tanggal tiap tahap diatur admin lewat tab Timeline.
+  const latestYear = timeline.reduce((max, t) => Math.max(max, Number(t.year) || 0), 0)
+  const activeYear = Number(activePeriod?.year) || 0
+  const pickYear = activeYear && timeline.some((t) => Number(t.year) === activeYear) ? activeYear : latestYear
+  const items = timeline.filter((t) => Number(t.year) === pickYear).sort((a, b) => a.order - b.order).slice(0, 5)
+  const shown = items.length ? items : DEFAULT_STAGES
+  const year = items.length ? pickYear : 2027
   return (
     <section className="ref-timeline" id="timeline">
       <div className="tl-left">
-        <p className="ref-eyebrow gold">TIMELINE PKM UNILA 2025</p>
+        <p className="ref-eyebrow gold">TIMELINE PKM UNILA {year}</p>
         <h2>Catat setiap tahap. Jangan lewatkan kesempatan.</h2>
         <p>Pastikan timmu menyelesaikan setiap proses tepat waktu untuk mengikuti seleksi internal.</p>
         <button className="btn-outline" type="button" onClick={() => window.alert('Fitur kalender segera hadir.')}>Tambahkan ke kalender</button>
@@ -124,15 +135,40 @@ function Timeline() {
       <ol className="tl-right">
         {shown.map((s, i) => (
           <li key={s.id ?? i} className={i === 0 ? 'active' : ''}>
-            <span className="tl-num">{i === 0 ? '01' : `0${i + 1}`}</span>
+            <span className="tl-num">{`0${i + 1}`}</span>
             <div>
-              <small>{i === 0 ? 'SEDANG BERLANGSUNG' : s.note?.toUpperCase().includes('TAHAP') ? s.note : `TAHAP ${i + 1}`}</small>
+              <small>{`TAHAP ${i + 1}`}</small>
               <h3>{s.stage}</h3>
               <p>{s.label}</p>
             </div>
           </li>
         ))}
       </ol>
+    </section>
+  )
+}
+
+function PhotoHighlights() {
+  // Foto diambil dari konten Galeri, jadi admin cukup mengunggah foto PIMNAS/kegiatan lewat panel admin.
+  const photos = useContent('gallery', fallbackGallery).filter((item) => item.mediaUrl).slice(0, 5)
+  if (!photos.length) return null
+  return (
+    <section className="ref-photos" aria-labelledby="ref-photos-heading">
+      <div className="ref-news-head">
+        <div>
+          <p className="ref-eyebrow gold left">PIMNAS &amp; KEGIATAN</p>
+          <h2 id="ref-photos-heading">Jejak prestasi mahasiswa Unila</h2>
+        </div>
+        <a href="#galeri">Lihat galeri <b>&rarr;</b></a>
+      </div>
+      <div className="ref-photos-grid">
+        {photos.map((item, i) => (
+          <figure className={`ref-photo ${i === 0 ? 'big' : ''}`} key={item.id ?? i}>
+            <img src={item.mediaUrl} alt={item.title || 'Dokumentasi kegiatan PKM'} loading="lazy" onError={hideBrokenImage} />
+            <figcaption>{item.title}</figcaption>
+          </figure>
+        ))}
+      </div>
     </section>
   )
 }
@@ -252,6 +288,7 @@ export function Home({ anchor = 'beranda', user, onLogin }) {
         <HeroSection onMulaiAjukan={handleMulaiAjukan} />
         <StatsBar />
       </div>
+      <PhotoHighlights />
       <Ecosystem />
       <Timeline />
       <NewsPreview />

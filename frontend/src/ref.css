@@ -2522,3 +2522,27 @@ body:has(.bo-layout) {
     padding-bottom: 0.5rem !important;
   }
 }
+
+/* Foto PIMNAS & kegiatan di beranda (sumber: konten Galeri) */
+.ref-photos { padding: 3.5rem 5.5vw 1rem; max-width: 80rem; margin-inline: auto; }
+.ref-photos h2 { margin: .3rem 0 0; }
+.ref-photos-grid { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
+.ref-photo { position: relative; margin: 0; border-radius: 18px; overflow: hidden; aspect-ratio: 4 / 3; background: #e6edf5; box-shadow: 0 12px 28px rgba(18, 59, 102, 0.10); }
+.ref-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s ease; }
+.ref-photo:hover img { transform: scale(1.04); }
+.ref-photo figcaption { position: absolute; inset: auto 0 0 0; padding: 2rem .9rem .7rem; color: #fff; font-weight: 700; font-size: .9rem; background: linear-gradient(transparent, rgba(11, 37, 69, .82)); }
+@media (min-width: 900px) {
+  .ref-photos-grid { grid-template-columns: 2fr 1fr 1fr; grid-template-rows: 1fr 1fr; }
+  .ref-photo.big { grid-row: span 2; aspect-ratio: auto; }
+}
+
+/* Panel admin: pilihan tahun di tab Timeline */
+.admin-year-select { display: flex; align-items: center; gap: .6rem; margin: 0 0 1rem; font-weight: 600; font-size: .9rem; }
+.admin-year-select select { padding: .45rem .7rem; border-radius: 10px; border: 1px solid rgba(18, 59, 102, .2); background: #fff; font: inherit; }
+
+/* Panel admin: jadwal tahapan di formulir Periode PKM */
+.period-stage-dates { border: 1px solid rgba(18, 59, 102, .15); border-radius: 14px; padding: .9rem 1rem 1rem; margin: 0; display: grid; gap: .9rem; }
+.period-stage-dates legend { font-weight: 700; padding: 0 .4rem; }
+.period-stage-row { display: grid; gap: .45rem; padding-bottom: .8rem; border-bottom: 1px dashed rgba(18, 59, 102, .15); }
+.period-stage-row:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.period-stage-name { margin: 0; font-weight: 600; font-size: .92rem; }
