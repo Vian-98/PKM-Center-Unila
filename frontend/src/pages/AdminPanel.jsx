@@ -92,6 +92,52 @@ function Pager({ paged }) {
 
 /* ---------------- Konten (Berita / Video / Galeri) ---------------- */
 
+// ImageField: pilih sumber gambar lewat dropdown, tempel URL atau unggah file ke website.
+// Nilai yang disimpan tetap satu teks: URL https://... atau tautan hasil unggah "/uploads/content/...".
+function ImageField({ label, value, onChange, token, placeholder = 'https://...jpg' }) {
+  const [mode, setMode] = useState(String(value || '').startsWith('/uploads/') ? 'upload' : 'url')
+  const [state, setState] = useState({ busy: false, message: '' })
+  useEffect(() => { if (String(value || '').startsWith('/uploads/')) setMode('upload') }, [value])
+
+  const upload = async (file) => {
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) { setState({ busy: false, message: 'Ukuran gambar maksimal 5 MB.' }); return }
+    setState({ busy: true, message: `Mengunggah ${file.name}...` })
+    try {
+      const body = new FormData()
+      body.append('file', file)
+      const response = await fetch(`${api}/admin/content/upload`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.message || 'Gagal mengunggah gambar.')
+      onChange(result.data.url)
+      setState({ busy: false, message: `${file.name} terunggah.` })
+    } catch (error) { setState({ busy: false, message: error.message }) }
+  }
+
+  return (
+    <div className="image-field">
+      <div className="image-field-head">
+        <span>{label}</span>
+        <select value={mode} onChange={e => { setMode(e.target.value); setState({ busy: false, message: '' }) }} aria-label={`Sumber ${label}`}>
+          <option value="url">Masukkan URL</option>
+          <option value="upload">Unggah file</option>
+        </select>
+      </div>
+      {mode === 'url'
+        ? <input type="url" value={String(value || '').startsWith('/uploads/') ? '' : value} onChange={e => onChange(e.target.value)} placeholder={placeholder} />
+        : <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={state.busy} onChange={e => { upload(e.target.files?.[0]); e.target.value = '' }} />}
+      {mode === 'upload' && <p className="admin-form-hint">JPG, PNG, WEBP, atau GIF, maksimal 5 MB.</p>}
+      {state.message && <p className="admin-form-hint">{state.message}</p>}
+      {value && (
+        <div className="image-field-preview">
+          <img src={value} alt="Pratinjau" onError={e => { e.currentTarget.style.display = 'none' }} onLoad={e => { e.currentTarget.style.display = '' }} />
+          <button type="button" onClick={() => { onChange(''); setState({ busy: false, message: '' }) }}>Hapus gambar</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function ContentView() {
   const { items, message, setMessage, load, token } = useAdminList('/content')
   const [form, setForm] = useState(blankContent)
@@ -129,10 +175,10 @@ function ContentView() {
         <label>Kategori / label<input value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} placeholder="Contoh: Pengumuman" /></label>
         <label>Ringkasan<textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} required /></label>
         {form.type === 'news' && <label>Isi artikel (paragraf dipisah baris kosong)<textarea value={form.body} onChange={e => setForm({ ...form, body: e.target.value })} placeholder="Paragraf pertama.&#10;&#10;Paragraf kedua." /></label>}
-        <label>URL gambar sampul / tautan media (opsional)<input type="url" value={form.thumbnailUrl} onChange={e => setForm({ ...form, thumbnailUrl: e.target.value })} placeholder="https://...jpg" /></label>
+        {form.type === 'news' && <ImageField label="Gambar sampul (opsional)" value={form.thumbnailUrl} onChange={v => setForm(f => ({ ...f, thumbnailUrl: v }))} token={token} />}
         {form.type === 'video' && <label>URL video / media (opsional)<input type="url" value={form.mediaUrl} onChange={e => setForm({ ...form, mediaUrl: e.target.value })} placeholder="YouTube atau https://...mp4" /></label>}
-        {form.type === 'video' && <label>URL thumbnail video (opsional)<input type="url" value={form.thumbnailUrl} onChange={e => setForm({ ...form, thumbnailUrl: e.target.value })} placeholder="Otomatis bila URL YouTube" /></label>}
-        {form.type === 'gallery' && <label>URL foto (opsional)<input type="url" value={form.mediaUrl} onChange={e => setForm({ ...form, mediaUrl: e.target.value })} placeholder="https://...jpg" /></label>}
+        {form.type === 'video' && <ImageField label="Thumbnail video (opsional)" value={form.thumbnailUrl} onChange={v => setForm(f => ({ ...f, thumbnailUrl: v }))} token={token} placeholder="Otomatis bila URL YouTube" />}
+        {form.type === 'gallery' && <ImageField label="Foto (opsional)" value={form.mediaUrl} onChange={v => setForm(f => ({ ...f, mediaUrl: v }))} token={token} />}
         <label>Warna kartu<select value={form.color} onChange={e => setForm({ ...form, color: e.target.value })}><option value="gold">Emas</option><option value="blue">Biru</option><option value="red">Merah</option><option value="green">Hijau</option></select></label>
         <button className="button dark" type="submit" disabled={busy}>{busy ? 'Menyimpan…' : (editing ? 'Simpan perubahan' : 'Terbitkan konten')} <b>→</b></button>
         {message && <p className="form-message">{message}</p>}
