@@ -167,6 +167,7 @@ func main() {
 	admin.GET("/overview", func(c *gin.Context) { c.JSON(200, gin.H{"message": "Selamat datang, Admin PKM Center"}) })
 	admin.GET("/content", content.ListAdmin)
 	admin.POST("/content", content.Create)
+	admin.POST("/content/upload", content.Upload)
 	admin.PUT("/content/:id", content.Update)
 	admin.DELETE("/content/:id", content.Delete)
 	admin.GET("/timeline", timeline.List)

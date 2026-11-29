@@ -65,6 +65,8 @@ services:
       AI_GATEWAY_MODEL: ${AI_GATEWAY_MODEL:-pkm-brainstorming}
     volumes:
       - 9router_shared:/shared:ro
+      # Berkas unggahan (gambar konten, KTM, dokumen) tetap ada walau container dibuat ulang.
+      - uploads_data:/app/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -95,5 +97,6 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data: # Berkas unggahan backend (/app/uploads)
   9router_data: # Volume untuk menyimpan konfigurasi & kredensial 9Router
   9router_shared: # Berisi API key hasil provisioning untuk dipakai backend

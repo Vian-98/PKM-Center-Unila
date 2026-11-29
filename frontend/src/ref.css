@@ -2546,3 +2546,14 @@ body:has(.bo-layout) {
 .period-stage-row { display: grid; gap: .45rem; padding-bottom: .8rem; border-bottom: 1px dashed rgba(18, 59, 102, .15); }
 .period-stage-row:last-of-type { border-bottom: 0; padding-bottom: 0; }
 .period-stage-name { margin: 0; font-weight: 600; font-size: .92rem; }
+
+/* Panel admin: pilihan sumber gambar (URL atau unggah file) di formulir konten */
+.image-field { display: grid; gap: .45rem; }
+.image-field-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.image-field-head span { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.image-field-head select { width: auto; min-width: 11rem; min-height: 2.4rem; margin-top: 0; padding: 0.45rem 0.8rem; }
+.image-field > input { margin-top: 0; }
+.image-field input[type="file"] { padding: .55rem; border-style: dashed; cursor: pointer; }
+.image-field-preview { display: flex; align-items: center; gap: .75rem; }
+.image-field-preview img { width: 96px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(18, 59, 102, .15); }
+.image-field-preview button { background: none; border: 0; color: #b42318; font-weight: 600; cursor: pointer; padding: 0; }
