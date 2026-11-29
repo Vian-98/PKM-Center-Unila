@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import {
+  UserCheck,
   Home,
   Newspaper,
   BookOpen,
@@ -57,8 +58,7 @@ export function AppleMobileDock({ active, user, onLogin, onLogout, onSwitchRole,
       case 'admin':
         return [
           { id: 'admin', label: 'Konten', icon: <FolderCog size={19} strokeWidth={2} />, href: '#admin' },
-          { id: 'dosen', label: 'Dosen', icon: <GraduationCap size={19} strokeWidth={2} />, href: '#dosen' },
-          { id: 'reviewer', label: 'Reviewer', icon: <Scale size={19} strokeWidth={2} />, href: '#reviewer' },
+          { id: 'admin-akun', label: 'Verifikasi', icon: <UserCheck size={19} strokeWidth={2} />, href: '#admin-akun' },
           { id: 'admin/pesan', label: 'Pesan', icon: <MessageSquare size={19} strokeWidth={2} />, href: '#admin/pesan' },
           { id: 'more', label: 'Lainnya', icon: <MoreHorizontal size={19} strokeWidth={2} />, onClick: () => setSheetOpen(true) },
         ]

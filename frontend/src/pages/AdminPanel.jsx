@@ -163,20 +163,42 @@ function ContentView() {
 
 /* ---------------- Timeline ---------------- */
 
-function TimelineView() {
+// Timeline disimpan per tahun. Tahun yang diedit otomatis mengikuti periode PKM yang sedang dibuka,
+// dan bisa diganti lewat pilihan tahun (mis. dari tombol "Atur timeline" di tab Periode PKM).
+function TimelineView({ initialYear }) {
   const { items, message, setMessage, load, token } = useAdminList('/timeline')
-  const [form, setForm] = useState({ year: new Date().getFullYear(), stage: '', label: '', note: '', order: 0 })
+  const { items: periods } = useAdminList('/periods')
+  const activePeriod = periods.find(p => p.status === 'open')
+  const [year, setYear] = useState(initialYear || null)
+  const blank = (y) => ({ year: y || new Date().getFullYear(), stage: '', label: '', note: '', order: 0 })
+  const [form, setForm] = useState(() => blank(initialYear))
   const [editing, setEditing] = useState(null)
   const [busy, setBusy] = useState(false)
-  const sorted = useMemo(() => [...items].sort((a, b) => b.year - a.year || a.order - b.order), [items])
-  const paged = usePaged(sorted, i => [String(i.year), i.stage, i.label, i.note])
 
+  // Bila tahun belum dipilih, ikuti periode aktif; bila belum ada periode aktif, pakai tahun timeline terbaru.
+  useEffect(() => {
+    if (year) return
+    const latest = items.reduce((max, t) => Math.max(max, Number(t.year) || 0), 0)
+    const next = activePeriod?.year || latest || null
+    if (next) { setYear(next); setForm(f => (editing ? f : blank(next))) }
+  }, [activePeriod?.year, items.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const years = useMemo(() => {
+    const set = new Set([...items.map(i => Number(i.year)), ...periods.map(p => Number(p.year))])
+    if (year) set.add(Number(year))
+    return [...set].filter(Boolean).sort((a, b) => b - a)
+  }, [items, periods, year])
+  const sorted = useMemo(() => items.filter(i => !year || Number(i.year) === Number(year)).sort((a, b) => a.order - b.order), [items, year])
+  const paged = usePaged(sorted, i => [String(i.year), i.stage, i.label, i.note])
+  const periodOfYear = periods.find(p => Number(p.year) === Number(year))
+
+  const changeYear = (value) => { const y = Number(value); setYear(y); setEditing(null); setForm(blank(y)) }
   const submit = async (event) => {
     event.preventDefault()
     setBusy(true)
     try {
       await adminRequest(token, `/timeline${editing ? `/${editing}` : ''}`, editing ? 'PUT' : 'POST', form)
-      setMessage('Tahapan timeline tersimpan.'); setForm({ year: new Date().getFullYear(), stage: '', label: '', note: '', order: 0 }); setEditing(null); load()
+      setMessage('Tahapan timeline tersimpan.'); setForm(blank(year)); setEditing(null); load()
     } catch (error) { setMessage(error.message) } finally { setBusy(false) }
   }
   const edit = (item) => { setEditing(item.id); setForm({ year: item.year, stage: item.stage, label: item.label || '', note: item.note || '', order: item.order || 0 }) }
@@ -189,19 +211,32 @@ function TimelineView() {
   return (
     <section className="admin-layout">
       <form className="content-form" onSubmit={submit}>
-        <div className="form-heading"><h2>{editing ? 'Ubah tahapan' : 'Tambah tahapan'}</h2>{editing && <button type="button" onClick={() => { setEditing(null); setForm({ year: new Date().getFullYear(), stage: '', label: '', note: '', order: 0 }) }}>Batal</button>}</div>
+        <div className="form-heading"><h2>{editing ? 'Ubah tahapan' : 'Tambah tahapan'}</h2>{editing && <button type="button" onClick={() => { setEditing(null); setForm(blank(year)) }}>Batal</button>}</div>
+        <p className="section-copy admin-form-note">
+          {activePeriod
+            ? <>Periode aktif: <strong>{activePeriod.name}</strong>. Beranda menampilkan timeline tahun {activePeriod.year}.</>
+            : 'Belum ada periode yang dibuka. Beranda menampilkan timeline tahun terbaru.'}
+        </p>
         <label>Tahun<input type="number" value={form.year} onChange={e => setForm({ ...form, year: Number(e.target.value) })} required /></label>
-        <label>Tahapan<input value={form.stage} onChange={e => setForm({ ...form, stage: e.target.value })} placeholder="Contoh: Pengusulan proposal (submit)" required /></label>
-        <label>Tanggal / jadwal<input value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} placeholder="Contoh: Akhir Maret 2026" /></label>
+        <label>Tahapan<input value={form.stage} onChange={e => setForm({ ...form, stage: e.target.value })} placeholder="Contoh: Seleksi proposal (internal Unila)" required /></label>
+        <label>Tanggal / jadwal<input value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} placeholder="Contoh: 1 – 15 Februari 2027" /></label>
         <label>Catatan<textarea value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} /></label>
         <label>Urutan (1 = paling awal)<input type="number" value={form.order} onChange={e => setForm({ ...form, order: Number(e.target.value) })} /></label>
         <button className="button dark" type="submit" disabled={busy}>{busy ? 'Menyimpan…' : (editing ? 'Simpan perubahan' : 'Tambah tahapan')} <b>→</b></button>
         {message && <p className="form-message">{message}</p>}
       </form>
       <section className="content-list">
-        <div className="form-heading"><h2>Timeline PKM</h2><span>{items.length} tahapan</span></div>
-        <ListSearch paged={paged} placeholder="Cari tahun atau tahapan..." />
-        {paged.total === 0 && <p className="empty-state">Tidak ada tahapan yang cocok.</p>}
+        <div className="form-heading">
+          <h2>Timeline PKM {year || ''}</h2>
+          <span>{periodOfYear ? `${periodOfYear.name} · ${PERIOD_STATUS[periodOfYear.status]?.[0] || periodOfYear.status}` : 'Belum ada periode untuk tahun ini'}</span>
+        </div>
+        <label className="admin-year-select">Tampilkan tahun
+          <select value={year || ''} onChange={e => changeYear(e.target.value)}>
+            {years.map(y => <option key={y} value={y}>{y}{activePeriod && Number(activePeriod.year) === y ? ' (periode aktif)' : ''}</option>)}
+          </select>
+        </label>
+        <ListSearch paged={paged} placeholder="Cari tahapan..." />
+        {paged.total === 0 && <p className="empty-state">Belum ada tahapan untuk tahun ini.</p>}
         {paged.pageItems.map(item => (
           <article className="admin-item" key={item.id}>
             <div className="admin-swatch gold" />
@@ -723,13 +758,73 @@ const blankPeriod = () => {
 const dateInput = (value) => (value ? String(value).slice(0, 10) : '')
 const dateLabel = (value) => (value ? new Date(value).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : null)
 
-function PeriodView() {
+// Tanggal tahapan timeline disimpan sebagai teks (kolom "label"). Formulir periode memakai
+// pemilih tanggal lalu menyusun teksnya, mis. "1 – 15 Februari 2027".
+const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+const pad2 = (n) => String(n).padStart(2, '0')
+const isoDate = (d, m, y) => `${y}-${pad2(m)}-${pad2(d)}`
+function formatStageDate(start, end) {
+  if (!start) return ''
+  const [sy, sm, sd] = start.split('-').map(Number)
+  if (!end || end === start) return `${sd} ${BULAN[sm - 1]} ${sy}`
+  const [ey, em, ed] = end.split('-').map(Number)
+  if (sy === ey && sm === em) return `${sd} – ${ed} ${BULAN[em - 1]} ${ey}`
+  if (sy === ey) return `${sd} ${BULAN[sm - 1]} – ${ed} ${BULAN[em - 1]} ${ey}`
+  return `${sd} ${BULAN[sm - 1]} ${sy} – ${ed} ${BULAN[em - 1]} ${ey}`
+}
+// Membaca kembali teks buatan formatStageDate; teks lain (mis. "Jadwal menyusul") dianggap kosong.
+function parseStageDate(label) {
+  const text = String(label || '').trim()
+  const bulan = (name) => BULAN.findIndex(b => b.toLowerCase() === String(name).toLowerCase()) + 1
+  let m = text.match(/^(\d{1,2}) (\p{L}+) (\d{4})$/u)
+  if (m && bulan(m[2])) return { start: isoDate(m[1], bulan(m[2]), m[3]), end: '' }
+  m = text.match(/^(\d{1,2}) – (\d{1,2}) (\p{L}+) (\d{4})$/u)
+  if (m && bulan(m[3])) return { start: isoDate(m[1], bulan(m[3]), m[4]), end: isoDate(m[2], bulan(m[3]), m[4]) }
+  m = text.match(/^(\d{1,2}) (\p{L}+) – (\d{1,2}) (\p{L}+) (\d{4})$/u)
+  if (m && bulan(m[2]) && bulan(m[4])) return { start: isoDate(m[1], bulan(m[2]), m[5]), end: isoDate(m[3], bulan(m[4]), m[5]) }
+  m = text.match(/^(\d{1,2}) (\p{L}+) (\d{4}) – (\d{1,2}) (\p{L}+) (\d{4})$/u)
+  if (m && bulan(m[2]) && bulan(m[5])) return { start: isoDate(m[1], bulan(m[2]), m[3]), end: isoDate(m[4], bulan(m[5]), m[6]) }
+  return { start: '', end: '' }
+}
+
+function PeriodView({ onOpenTimeline }) {
   const { items, message, setMessage, load, token } = useAdminList('/periods')
   const [form, setForm] = useState(blankPeriod)
   const [editing, setEditing] = useState(null)
   const [busy, setBusy] = useState('')
   const paged = usePaged(items, i => [i.name, String(i.year), PERIOD_STATUS[i.status]?.[0]])
   const openPeriod = items.find(i => i.status === 'open')
+  const { items: timeline, load: loadTimeline } = useAdminList('/timeline')
+  // stageDates: { [nama tahapan]: { start, end } } milik periode yang sedang diisi di formulir.
+  const [stageDates, setStageDates] = useState({})
+  const editingItem = items.find(i => i.id === editing)
+
+  // Daftar tahapan diambil dari tab Timeline untuk tahun formulir. Tahun yang belum punya
+  // timeline memakai nama tahapan tahun terakhir (sama dengan yang dibuat backend saat disimpan).
+  const yearStages = useMemo(() => {
+    const own = timeline.filter(t => Number(t.year) === Number(form.year)).sort((a, b) => a.order - b.order)
+    if (own.length) return own
+    const latest = timeline.reduce((max, t) => Math.max(max, Number(t.year)), 0)
+    return timeline.filter(t => Number(t.year) === latest).sort((a, b) => a.order - b.order)
+      .map(t => ({ ...t, id: undefined, label: '' }))
+  }, [timeline, form.year])
+
+  // Isi awal: tanggal yang tersimpan di periode. Untuk periode aktif yang belum punya data,
+  // tanggal dibaca dari Timeline supaya jadwal lama tidak hilang.
+  useEffect(() => {
+    const saved = Array.isArray(editingItem?.stageDates) ? editingItem.stageDates : []
+    const next = {}
+    yearStages.forEach(t => {
+      const own = saved.find(d => d.stage === t.stage)
+      if (own) next[t.stage] = { start: own.start || '', end: own.end || '' }
+      else if (editingItem?.status === 'open') next[t.stage] = parseStageDate(t.label)
+      else next[t.stage] = { start: '', end: '' }
+    })
+    setStageDates(next)
+  }, [yearStages, editingItem])
+
+  const setStageDate = (stage, field, value) => setStageDates(prev => ({ ...prev, [stage]: { ...prev[stage], [field]: value } }))
+  const stagePayload = () => yearStages.map(t => ({ stage: t.stage, start: stageDates[t.stage]?.start || '', end: stageDates[t.stage]?.end || '' }))
 
   const reset = () => { setEditing(null); setForm(blankPeriod()) }
   const submit = async (event) => {
@@ -738,9 +833,10 @@ function PeriodView() {
       !window.confirm(`${openPeriod.name} sedang dibuka dan akan otomatis ditutup. Lanjutkan?`)) return
     setBusy('form')
     try {
-      await adminRequest(token, `/periods${editing ? `/${editing}` : ''}`, editing ? 'PUT' : 'POST', form)
-      setMessage(editing ? 'Periode tersimpan.' : 'Periode baru dibuat beserta tahapannya.')
-      reset(); load()
+      await adminRequest(token, `/periods${editing ? `/${editing}` : ''}`, editing ? 'PUT' : 'POST', { ...form, stageDates: stagePayload() })
+      const note = form.status === 'open' ? ' Timeline dan beranda ikut diperbarui.' : ' Jadwal tahapan dipakai di Timeline saat periode ini dibuka.'
+      setMessage((editing ? 'Periode tersimpan.' : 'Periode baru dibuat.') + note)
+      reset(); load(); loadTimeline()
     } catch (error) { setMessage(error.message) } finally { setBusy('') }
   }
   const edit = (item) => {
@@ -754,8 +850,8 @@ function PeriodView() {
     setBusy(item.id)
     try {
       await adminRequest(token, `/periods/${item.id}`, 'PUT', { name: item.name, year: item.year, registrationStart: dateInput(item.registrationStart), registrationEnd: dateInput(item.registrationEnd), status })
-      setMessage(`${item.name} sekarang ${PERIOD_STATUS[status][0].toLowerCase()}.`)
-      load()
+      setMessage(`${item.name} sekarang ${PERIOD_STATUS[status][0].toLowerCase()}.${status === 'open' ? ' Timeline mengikuti jadwal tahapan periode ini.' : ''}`)
+      load(); loadTimeline()
     } catch (error) { setMessage(error.message) } finally { setBusy('') }
   }
   const remove = async (item) => {
@@ -782,6 +878,29 @@ function PeriodView() {
           {Object.entries(PERIOD_STATUS).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
         </select></label>
         <p className="admin-form-hint">{PERIOD_STATUS[form.status]?.[1]}. Hanya satu periode yang bisa dibuka sekaligus.</p>
+        <fieldset className="period-stage-dates">
+          <legend>Jadwal tahapan timeline</legend>
+          {yearStages.length === 0
+            ? <p className="admin-form-hint">Belum ada tahapan. Tambahkan tahapan di tab Timeline.</p>
+            : <p className="admin-form-hint">{form.status === 'open'
+              ? 'Periode ini aktif: tanggal yang disimpan langsung mengganti tanggal di Timeline dan beranda.'
+              : 'Tanggal disimpan di periode ini dan baru dipakai di Timeline saat periode dibuka.'} Tahapan yang dikosongkan tidak mengubah Timeline.</p>}
+          {yearStages.map((stage, i) => {
+            const dates = stageDates[stage.stage] || { start: '', end: '' }
+            const preview = formatStageDate(dates.start, dates.end)
+            return (
+              <div className="period-stage-row" key={stage.stage}>
+                <p className="period-stage-name"><b>{i + 1}.</b> {stage.stage}</p>
+                <div className="admin-form-row">
+                  <label>Tanggal mulai<input type="date" value={dates.start || ''} onChange={e => setStageDate(stage.stage, 'start', e.target.value)} /></label>
+                  <label>Tanggal selesai (opsional)<input type="date" value={dates.end || ''} min={dates.start || undefined} onChange={e => setStageDate(stage.stage, 'end', e.target.value)} /></label>
+                </div>
+                {preview && <p className="admin-form-hint">Ditulis di timeline: {preview}</p>}
+              </div>
+            )
+          })}
+          <button type="button" className="button" onClick={() => onOpenTimeline?.(form.year)}>Tambah atau ubah nama tahapan di tab Timeline <b>→</b></button>
+        </fieldset>
         <button className="button dark" type="submit" disabled={busy === 'form'}>{busy === 'form' ? 'Menyimpan...' : (editing ? 'Simpan perubahan' : 'Buat periode')} <b>→</b></button>
         {message && <p className="form-message">{message}</p>}
       </form>
@@ -799,12 +918,13 @@ function PeriodView() {
                 <p className="card-meta">{item.year} · <span className={`period-badge ${item.status}`}>{PERIOD_STATUS[item.status]?.[0] || item.status}</span></p>
                 <h3>{item.name}</h3>
                 <p>{range ? `Pendaftaran ${range}` : 'Jadwal pendaftaran belum diisi'}</p>
-                <p className="period-counts">{item.teamCount} tim · {item.proposalCount} usulan · {item.stageCount} tahapan</p>
+                <p className="period-counts">{item.teamCount} tim · {item.proposalCount} usulan · {(item.stageDates || []).filter(d => d.start).length} tahapan berjadwal</p>
               </div>
               <div className="admin-actions">
                 {item.status !== 'open' && <button type="button" className="primary" disabled={busy === item.id} onClick={() => setStatus(item, 'open')}>Buka periode</button>}
                 {item.status === 'open' && <button type="button" disabled={busy === item.id} onClick={() => setStatus(item, 'closed')}>Tutup</button>}
                 <button type="button" onClick={() => edit(item)}>Ubah</button>
+                <button type="button" onClick={() => onOpenTimeline?.(item.year)}>Atur timeline</button>
                 {!used && <button type="button" className="danger" disabled={busy === item.id} onClick={() => remove(item)}>Hapus</button>}
               </div>
             </article>
@@ -887,7 +1007,10 @@ export function AdminPanel({ user }) {
   const [view, setView] = useState(() => {
     try { return sessionStorage.getItem('pkm_admin_tab') || 'periode' } catch { return 'periode' }
   })
+  const [timelineYear, setTimelineYear] = useState(null)
+  const openTimeline = (year) => { setTimelineYear(Number(year) || null); changeView('timeline') }
   const changeView = (key) => {
+    if (key !== 'timeline') setTimelineYear(null)
     setView(key)
     try { sessionStorage.setItem('pkm_admin_tab', key) } catch { /* abaikan */ }
   }
@@ -911,9 +1034,9 @@ export function AdminPanel({ user }) {
         <p>Kelola periode PKM, konten publik, timeline, pedoman, portofolio, masukan pengunjung, dan AI Gateway.</p>
       </header>
       <AdminTabs active={view} onChange={changeView} />
-      {view === 'periode' && <PeriodView />}
+      {view === 'periode' && <PeriodView onOpenTimeline={openTimeline} />}
       {view === 'konten' && <ContentView />}
-      {view === 'timeline' && <TimelineView />}
+      {view === 'timeline' && <TimelineView key={timelineYear || 'aktif'} initialYear={timelineYear} />}
       {view === 'pedoman' && <PedomanView />}
       {view === 'portofolio' && <PortfolioView />}
       {view === 'masukan' && <FeedbackView />}
@@ -923,4 +1046,4 @@ export function AdminPanel({ user }) {
       {view === 'ai-gateway' && <AIGatewayView />}
     </main>
   )
-}
+}
