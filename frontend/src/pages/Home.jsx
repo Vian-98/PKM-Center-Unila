@@ -8,7 +8,7 @@ function HeroSection({ onMulaiAjukan }) {
     <section className="ref-hero">
       <div className="ref-hero-copy">
         <h1>
-          <span className="hero-title-main">PUSAT KREATIVITAS MAHASISWA</span>
+          <span className="hero-title-main">PKM - Center</span>
           <span className="hl-blue underline-gold hero-title-uni">UNIVERSITAS LAMPUNG</span>
         </h1>
         <p className="ref-sub">Portal resmi <strong>PKM Center Unila</strong> (PKM Center Lampung) untuk mewujudkan gagasan kreatif mahasiswa Universitas Lampung, membangun tim multidisiplin, dan meraih prestasi PIMNAS lewat ekosistem PKM terintegrasi berbasis AI.</p>
@@ -248,7 +248,7 @@ function PanduanBanner() {
   return (
     <section className="ref-panduan">
       <div className="panduan-ico" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/><path d="M6 6h10"/><path d="M6 10h10"/></svg>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z" /><path d="M6 6h10" /><path d="M6 10h10" /></svg>
       </div>
       <div>
         <p className="ref-eyebrow gold left small">PANDUAN RESMI</p>
