@@ -8,7 +8,7 @@ function HeroSection({ onMulaiAjukan }) {
     <section className="ref-hero">
       <div className="ref-hero-copy">
         <h1>
-          <span className="hero-title-main">PKM - Center</span>
+          <span className="hero-title-main">PKM - CENTER</span>
           <span className="hl-blue underline-gold hero-title-uni">UNIVERSITAS LAMPUNG</span>
         </h1>
         <p className="ref-sub">Portal resmi <strong>PKM Center Unila</strong> (PKM Center Lampung) untuk mewujudkan gagasan kreatif mahasiswa Universitas Lampung, membangun tim multidisiplin, dan meraih prestasi PIMNAS lewat ekosistem PKM terintegrasi berbasis AI.</p>
