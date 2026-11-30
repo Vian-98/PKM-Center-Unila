@@ -937,7 +937,7 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                     </div>
                     <div>
                       <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#1d4ed8', textTransform: 'uppercase' }}>
-                        Dosen Pembimbing Akademik
+                        Dosen Pembimbing
                       </div>
                       {supervisor ? (
                         <>
