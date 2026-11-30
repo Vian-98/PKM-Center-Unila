@@ -257,12 +257,22 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
   // Form Buat Lowongan Baru
   const [newVac, setNewVac] = useState({
     roleName: '',
+    scheme: 'PKM-KC',
     targetFaculty: 'Fakultas Teknik',
     targetMajor: '',
     skills: '',
     description: '',
     slots: 1
   })
+
+  useEffect(() => {
+    if (!showVacancyModal) return
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setShowVacancyModal(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [showVacancyModal])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -608,28 +618,36 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
       return
     }
 
+    const myTeamId = team?.id || `team-${userKey}`
+    const myTeamName = team?.name || `Tim PKM ${user?.name || 'Mahasiswa'}`
+    const parsedSlots = Math.min(4, Math.max(1, Number(newVac.slots) || 1))
+
     const createdVac = {
       id: `vac-${Date.now()}`,
-      teamId: team.id || `team-${userKey}`,
-      teamName: team.name,
-      leaderName: team.leader || user?.name || 'Mahasiswa',
+      teamId: myTeamId,
+      teamName: myTeamName,
+      leaderName: team?.leader || user?.name || 'Mahasiswa',
       leaderEmail: user?.email || '',
-      scheme: team.scheme || 'PKM-KC',
-      title: `${team.name} · Rekrutmen Terbuka`,
+      scheme: newVac.scheme || team?.scheme || 'PKM-KC',
+      title: `${myTeamName} · Rekrutmen Terbuka`,
       targetFaculty: newVac.targetFaculty,
-      targetMajor: newVac.targetMajor || 'Semua Program Studi Terkait',
-      roleName: newVac.roleName,
+      targetMajor: newVac.targetMajor.trim() || 'Semua Program Studi Terkait',
+      roleName: newVac.roleName.trim(),
       skills: newVac.skills ? newVac.skills.split(',').map(s => s.trim()).filter(Boolean) : ['Kolaborasi', 'Disiplin'],
-      slots: Number(newVac.slots) || 1,
-      description: newVac.description
+      slots: parsedSlots,
+      description: newVac.description.trim()
     }
 
     const updated = [createdVac, ...allVacancies]
     setAllVacancies(updated)
     saveVacancies(updated)
     setShowVacancyModal(false)
+    setSearchQuery('')
+    setFacultyFilter('Semua Fakultas')
+    setActiveTab('lowongan')
     setNewVac({
       roleName: '',
+      scheme: team?.scheme || 'PKM-KC',
       targetFaculty: 'Fakultas Teknik',
       targetMajor: '',
       skills: '',
@@ -679,12 +697,15 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
 
   // Filtering Lowongan
   const filteredVacancies = useMemo(() => {
+    const q = searchQuery.toLowerCase()
     return allVacancies.filter(v => {
       const matchSearch =
-        v.teamName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        v.roleName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        v.targetFaculty.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        v.skills.some(s => s.toLowerCase().includes(searchQuery.toLowerCase()))
+        !q ||
+        (v.teamName || '').toLowerCase().includes(q) ||
+        (v.roleName || '').toLowerCase().includes(q) ||
+        (v.targetFaculty || '').toLowerCase().includes(q) ||
+        (v.description || '').toLowerCase().includes(q) ||
+        (v.skills || []).some(s => s.toLowerCase().includes(q))
       const matchFaculty =
         facultyFilter === 'Semua Fakultas' || v.targetFaculty === facultyFilter
       return matchSearch && matchFaculty
@@ -1035,7 +1056,10 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                 <button
                   type="button"
                   className="btn-action primary"
-                  onClick={() => setShowVacancyModal(!showVacancyModal)}
+                  onClick={() => {
+                    setNewVac(prev => ({ ...prev, scheme: team?.scheme || prev.scheme || 'PKM-KC' }))
+                    setShowVacancyModal(true)
+                  }}
                   style={{ padding: '0.75rem 1rem', gap: '0.35rem' }}
                 >
                   <Plus size={15} />
@@ -1499,7 +1523,10 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
             <button
               type="button"
               className="btn-action primary"
-              onClick={() => setShowVacancyModal(!showVacancyModal)}
+              onClick={() => {
+                setNewVac(prev => ({ ...prev, scheme: team?.scheme || prev.scheme || 'PKM-KC' }))
+                setShowVacancyModal(true)
+              }}
               style={{ gap: '0.4rem' }}
             >
               <Plus size={15} />
@@ -1530,166 +1557,268 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
           </div>
 
           {/* Grid Lowongan */}
-          <div className="caritim-directory-grid">
-            {filteredVacancies.map(vac => (
-              <article key={vac.id} className="caritim-card" style={{ borderLeft: '4px solid #f59e0b' }}>
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
+          {filteredVacancies.length === 0 ? (
+            <div className="student-empty" style={{ padding: '2.5rem 1.5rem' }}>
+              <h4>Belum ada lowongan yang sesuai</h4>
+              <p>Ubah kata kunci pencarian Anda atau klik &ldquo;Buka Lowongan Baru&rdquo; untuk memasang rekrutmen tim.</p>
+            </div>
+          ) : (
+            <div className="caritim-directory-grid">
+              {filteredVacancies.map(vac => {
+                const isOwnVacancy =
+                  vac.teamId === (team?.id || `team-${userKey}`) ||
+                  (user?.email && vac.leaderEmail && vac.leaderEmail === user.email)
+                return (
+                  <article key={vac.id} className="caritim-card" style={{ borderLeft: isOwnVacancy ? '4px solid #0071e3' : '4px solid #f59e0b' }}>
                     <div>
-                      <span className="bento-scheme-pill">{vac.scheme}</span>
-                      <h3 className="caritim-card-name" style={{ marginTop: '0.35rem' }}>{vac.roleName}</h3>
-                      <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                        Tim: <strong style={{ color: '#0f172a' }}>{vac.teamName}</strong>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem', gap: '0.5rem' }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            <span className="bento-scheme-pill">{vac.scheme}</span>
+                            {isOwnVacancy && (
+                              <span style={{ fontSize: '0.68rem', background: '#eff6ff', color: '#1d4ed8', padding: '0.18rem 0.5rem', borderRadius: '999px', fontWeight: 700 }}>
+                                Lowongan Tim Anda
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="caritim-card-name" style={{ marginTop: '0.35rem' }}>{vac.roleName}</h3>
+                          <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                            Tim: <strong style={{ color: '#0f172a' }}>{vac.teamName}</strong>
+                          </div>
+                        </div>
+                        <span style={{ fontSize: '0.72rem', background: '#fef3c7', color: '#b45309', padding: '0.2rem 0.55rem', borderRadius: '6px', fontWeight: 700, flexShrink: 0 }}>
+                          {vac.slots} Slot
+                        </span>
+                      </div>
+
+                      <p style={{ fontSize: '0.82rem', color: '#475569', lineHeight: 1.5, margin: '0.65rem 0' }}>
+                        {vac.description}
+                      </p>
+
+                      <div style={{ fontSize: '0.76rem', color: '#0071e3', fontWeight: 600, marginBottom: '0.5rem' }}>
+                        Target: {vac.targetFaculty} • {vac.targetMajor}
+                      </div>
+
+                      <div className="caritim-card-tags">
+                        {(vac.skills || []).map(s => (
+                          <span key={s} className="caritim-tag-pill">#{s}</span>
+                        ))}
                       </div>
                     </div>
-                    <span style={{ fontSize: '0.72rem', background: '#fef3c7', color: '#b45309', padding: '0.2rem 0.55rem', borderRadius: '6px', fontWeight: 700 }}>
-                      {vac.slots} Slot
-                    </span>
-                  </div>
 
-                  <p style={{ fontSize: '0.82rem', color: '#475569', lineHeight: 1.5, margin: '0.65rem 0' }}>
-                    {vac.description}
-                  </p>
-
-                  <div style={{ fontSize: '0.76rem', color: '#0071e3', fontWeight: 600, marginBottom: '0.5rem' }}>
-                    Target: {vac.targetFaculty} • {vac.targetMajor}
-                  </div>
-
-                  <div className="caritim-card-tags">
-                    {vac.skills.map(s => (
-                      <span key={s} className="caritim-tag-pill">#{s}</span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="caritim-card-actions" style={{ marginTop: '1rem' }}>
-                  <button
-                    type="button"
-                    className={`btn-action ${sentRequests[vac.id] ? 'secondary' : 'primary'}`}
-                    disabled={sentRequests[vac.id]}
-                    onClick={() => handleApplyToVacancy(vac.id, vac.teamName, vac.roleName, vac)}
-                    style={{ width: '100%', justifyContent: 'center' }}
-                  >
-                    {sentRequests[vac.id] ? (
-                      <>
-                        <Check size={14} />
-                        <span>Lamaran Terkirim</span>
-                      </>
-                    ) : (
-                      <>
-                        <Send size={14} />
-                        <span>Ajukan Diri Bergabung</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+                    <div className="caritim-card-actions" style={{ marginTop: '1rem' }}>
+                      {isOwnVacancy ? (
+                        <button
+                          type="button"
+                          className="btn-action secondary"
+                          onClick={() => handleDeleteVacancy(vac.id)}
+                          style={{ width: '100%', justifyContent: 'center', color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2' }}
+                        >
+                          <Trash2 size={14} />
+                          <span>Tutup Lowongan</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={`btn-action ${sentRequests[vac.id] ? 'secondary' : 'primary'}`}
+                          disabled={sentRequests[vac.id]}
+                          onClick={() => handleApplyToVacancy(vac.id, vac.teamName, vac.roleName, vac)}
+                          style={{ width: '100%', justifyContent: 'center' }}
+                        >
+                          {sentRequests[vac.id] ? (
+                            <>
+                              <Check size={14} />
+                              <span>Lamaran Terkirim</span>
+                            </>
+                          ) : (
+                            <>
+                              <Send size={14} />
+                              <span>Ajukan Diri Bergabung</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </section>
       )}
 
       {/* ========================================================
-          MODAL: BUAT LOWONGAN REKRUTMEN BARU
+          MODAL: BUAT LOWONGAN REKRUTMEN BARU (OVERLAY POPUP)
           ======================================================== */}
       {showVacancyModal && (
-        <section className="student-panel" style={{ marginTop: '1.75rem', border: '1.5px solid #0071e3' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <Briefcase size={18} color="#0071e3" />
-              <h3 className="student-panel-title" style={{ margin: 0 }}>Pasang Lowongan Rekrutmen Tim Baru</h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowVacancyModal(false)}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}
-            >
-              <X size={18} />
-            </button>
-          </div>
-
-          <form onSubmit={handleCreateVacancy} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-            <div className="student-field" style={{ margin: 0 }}>
-              <label className="student-label">Peran / Posisi yang Dicari</label>
-              <input
-                className="student-input"
-                type="text"
-                placeholder="misal: Ahli Desain Casing Alat / Estimator Biaya"
-                value={newVac.roleName}
-                onChange={e => setNewVac({ ...newVac, roleName: e.target.value })}
-                required
-              />
-            </div>
-
-            <div className="student-field" style={{ margin: 0 }}>
-              <label className="student-label">Target Fakultas</label>
-              <select
-                className="student-input"
-                value={newVac.targetFaculty}
-                onChange={e => setNewVac({ ...newVac, targetFaculty: e.target.value })}
-              >
-                <option value="Fakultas Teknik">Fakultas Teknik</option>
-                <option value="FMIPA">FMIPA</option>
-                <option value="FKIP">FKIP</option>
-                <option value="Fakultas Pertanian">Fakultas Pertanian</option>
-                <option value="FEB">Fakultas Ekonomi &amp; Bisnis</option>
-                <option value="Fakultas Hukum">Fakultas Hukum</option>
-                <option value="Fakultas Kedokteran">Fakultas Kedokteran</option>
-                <option value="FISIP">FISIP</option>
-              </select>
-            </div>
-
-            <div className="student-field" style={{ margin: 0 }}>
-              <label className="student-label">Target Jurusan / Prodi Spesifik</label>
-              <input
-                className="student-input"
-                type="text"
-                placeholder="misal: Teknik Elektro / Ilmu Komputer / Agribisnis"
-                value={newVac.targetMajor}
-                onChange={e => setNewVac({ ...newVac, targetMajor: e.target.value })}
-              />
-            </div>
-
-            <div className="student-field" style={{ margin: 0 }}>
-              <label className="student-label">Keahlian Kunci (pisahkan koma)</label>
-              <input
-                className="student-input"
-                type="text"
-                placeholder="misal: IoT, 3D CAD, Python, Rencana Anggaran"
-                value={newVac.skills}
-                onChange={e => setNewVac({ ...newVac, skills: e.target.value })}
-              />
-            </div>
-
-            <div className="student-field" style={{ gridColumn: '1 / -1', margin: 0 }}>
-              <label className="student-label">Deskripsi Pekerjaan &amp; Tanggung Jawab Anggota</label>
-              <textarea
-                className="student-input"
-                style={{ minHeight: '85px', resize: 'vertical' }}
-                placeholder="Jelaskan peran yang akan dijalankan anggota dalam penyusunan proposal PKM tim Anda..."
-                value={newVac.description}
-                onChange={e => setNewVac({ ...newVac, description: e.target.value })}
-                required
-              />
-            </div>
-
-            <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+        <div
+          className="modal-backdrop login-backdrop"
+          style={{ position: 'fixed', inset: 0, zIndex: 1300 }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setShowVacancyModal(false)
+          }}
+        >
+          <section
+            className="student-panel apple-card-glass"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vacancy-modal-title"
+            style={{
+              width: 'min(100%, 40rem)',
+              maxWidth: '94vw',
+              maxHeight: 'calc(100dvh - 2rem)',
+              overflowY: 'auto',
+              padding: '1.5rem 1.65rem',
+              background: 'rgba(255, 255, 255, 0.96)',
+              borderRadius: '20px',
+              boxShadow: '0 25px 65px rgba(12, 49, 84, 0.28)',
+              margin: 0
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1.15rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                <div className="caritim-hub-icon" style={{ width: 38, height: 38, borderRadius: 10, background: '#eff6ff', color: '#0071e3', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                  <Briefcase size={18} />
+                </div>
+                <div>
+                  <h3 id="vacancy-modal-title" className="student-panel-title" style={{ margin: 0 }}>
+                    Pasang Lowongan Rekrutmen Tim Baru
+                  </h3>
+                  <p style={{ margin: '0.15rem 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                    Tim: <strong style={{ color: '#0f172a' }}>{team?.name || `Tim PKM ${user?.name || 'Mahasiswa'}`}</strong>
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
-                className="btn-action secondary"
                 onClick={() => setShowVacancyModal(false)}
+                aria-label="Tutup modal lowongan"
+                style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '8px', width: 32, height: 32, display: 'grid', placeItems: 'center', cursor: 'pointer', color: '#475569', flexShrink: 0 }}
               >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="btn-action primary"
-              >
-                Publikasikan Lowongan Sekarang
+                <X size={16} />
               </button>
             </div>
-          </form>
-        </section>
+
+            <form onSubmit={handleCreateVacancy} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.95rem' }}>
+              <div className="student-field" style={{ margin: 0 }}>
+                <label className="student-label">Peran / Posisi yang Dicari *</label>
+                <input
+                  className="student-input"
+                  type="text"
+                  placeholder="misal: Ahli Desain Casing Alat / Estimator Biaya"
+                  value={newVac.roleName}
+                  onChange={e => setNewVac({ ...newVac, roleName: e.target.value })}
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div className="student-field" style={{ margin: 0 }}>
+                <label className="student-label">Skema PKM</label>
+                <select
+                  className="student-input"
+                  value={newVac.scheme}
+                  onChange={e => setNewVac({ ...newVac, scheme: e.target.value })}
+                >
+                  <option value="PKM-RE">PKM-RE (Riset Eksakta)</option>
+                  <option value="PKM-RSH">PKM-RSH (Riset Sosial Humaniora)</option>
+                  <option value="PKM-K">PKM-K (Kewirausahaan)</option>
+                  <option value="PKM-PM">PKM-PM (Pengabdian Masyarakat)</option>
+                  <option value="PKM-PI">PKM-PI (Penerapan Iptek)</option>
+                  <option value="PKM-KC">PKM-KC (Karsa Cipta)</option>
+                  <option value="PKM-KI">PKM-KI (Karya Inovatif)</option>
+                  <option value="PKM-VGK">PKM-VGK (Video Gagasan Konstruktif)</option>
+                  <option value="PKM-GFT">PKM-GFT (Gagasan Futuristik Tertulis)</option>
+                  <option value="PKM-AI">PKM-AI (Artikel Ilmiah)</option>
+                </select>
+              </div>
+
+              <div className="student-field" style={{ margin: 0 }}>
+                <label className="student-label">Target Fakultas</label>
+                <select
+                  className="student-input"
+                  value={newVac.targetFaculty}
+                  onChange={e => setNewVac({ ...newVac, targetFaculty: e.target.value })}
+                >
+                  <option value="Fakultas Teknik">Fakultas Teknik</option>
+                  <option value="FMIPA">FMIPA</option>
+                  <option value="FKIP">FKIP</option>
+                  <option value="Fakultas Pertanian">Fakultas Pertanian</option>
+                  <option value="FEB">Fakultas Ekonomi &amp; Bisnis</option>
+                  <option value="Fakultas Hukum">Fakultas Hukum</option>
+                  <option value="Fakultas Kedokteran">Fakultas Kedokteran</option>
+                  <option value="FISIP">FISIP</option>
+                  <option value="Semua Fakultas">Semua Fakultas</option>
+                </select>
+              </div>
+
+              <div className="student-field" style={{ margin: 0 }}>
+                <label className="student-label">Jumlah Slot Dibutuhkan</label>
+                <select
+                  className="student-input"
+                  value={newVac.slots}
+                  onChange={e => setNewVac({ ...newVac, slots: Number(e.target.value) })}
+                >
+                  <option value={1}>1 Mahasiswa</option>
+                  <option value={2}>2 Mahasiswa</option>
+                  <option value={3}>3 Mahasiswa</option>
+                  <option value={4}>4 Mahasiswa</option>
+                </select>
+              </div>
+
+              <div className="student-field" style={{ margin: 0 }}>
+                <label className="student-label">Target Jurusan / Prodi Spesifik</label>
+                <input
+                  className="student-input"
+                  type="text"
+                  placeholder="misal: Teknik Elektro / Ilmu Komputer / Agribisnis"
+                  value={newVac.targetMajor}
+                  onChange={e => setNewVac({ ...newVac, targetMajor: e.target.value })}
+                />
+              </div>
+
+              <div className="student-field" style={{ margin: 0 }}>
+                <label className="student-label">Keahlian Kunci (pisahkan koma)</label>
+                <input
+                  className="student-input"
+                  type="text"
+                  placeholder="misal: IoT, 3D CAD, Python, Rencana Anggaran"
+                  value={newVac.skills}
+                  onChange={e => setNewVac({ ...newVac, skills: e.target.value })}
+                />
+              </div>
+
+              <div className="student-field" style={{ gridColumn: '1 / -1', margin: 0 }}>
+                <label className="student-label">Deskripsi Pekerjaan &amp; Tanggung Jawab Anggota *</label>
+                <textarea
+                  className="student-input"
+                  style={{ minHeight: '90px', resize: 'vertical' }}
+                  placeholder="Jelaskan peran yang akan dijalankan anggota dalam penyusunan proposal PKM tim Anda..."
+                  value={newVac.description}
+                  onChange={e => setNewVac({ ...newVac, description: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.35rem' }}>
+                <button
+                  type="button"
+                  className="btn-action secondary"
+                  onClick={() => setShowVacancyModal(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="btn-action primary"
+                >
+                  <Plus size={15} />
+                  <span>Publikasikan Lowongan Sekarang</span>
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
     </div>
   )
