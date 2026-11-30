@@ -888,11 +888,11 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                                 fontWeight: 700,
                                 padding: '0.15rem 0.45rem',
                                 borderRadius: '6px',
-                                background: isLeaderMember ? '#fef3c7' : '#e0f2fe',
-                                color: isLeaderMember ? '#b45309' : '#0369a1'
+                                background: isLeaderMember ? '#fef3c7' : m.invitationStatus === 'pending' ? '#f1f5f9' : '#e0f2fe',
+                                color: isLeaderMember ? '#b45309' : m.invitationStatus === 'pending' ? '#475569' : '#0369a1'
                               }}
                             >
-                              {isLeaderMember ? 'Ketua Pengusul' : 'Anggota Tim'}
+                              {isLeaderMember ? 'Ketua Pengusul' : m.invitationStatus === 'pending' ? 'Menunggu Konfirmasi' : 'Anggota Tim'}
                             </span>
                           </div>
                           <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '0.15rem' }}>

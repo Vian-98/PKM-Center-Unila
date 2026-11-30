@@ -204,7 +204,7 @@ func (h StudentHandler) GetTeamManagement(c *gin.Context) {
 				        tm.member_role, tm.invitation_status, tm.joined_at`).
 				Joins("JOIN users u ON u.id = tm.student_id").
 				Joins("LEFT JOIN student_profiles sp ON sp.user_id = tm.student_id").
-				Where("tm.team_id = ? AND tm.invitation_status = 'accepted'", team.ID).
+				Where("tm.team_id = ? AND tm.invitation_status NOT IN ('rejected', 'removed')", team.ID).
 				Order("CASE WHEN tm.member_role = 'leader' THEN 0 ELSE 1 END, tm.joined_at ASC").
 				Rows()
 			if err == nil {
@@ -547,17 +547,18 @@ func (h StudentHandler) ListVacancies(c *gin.Context) {
 		return
 	}
 
-	rows, err := h.DB.Table("team_vacancies tv").
-		Select(`tv.id, tv.team_id, tv.created_by, t.name as team_name, t.leader_id, u.full_name as leader_name,
-		        u.email as leader_email, tv.scheme_code, tv.title, tv.role_name, tv.target_faculty,
-		        tv.target_major, tv.skills, tv.slots, tv.description, tv.status, tv.created_at,
-		        (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = tv.team_id AND tm.invitation_status = 'accepted') as member_count,
-		        EXISTS(SELECT 1 FROM team_join_requests tjr WHERE tjr.vacancy_id = tv.id AND tjr.student_id = ? AND tjr.status IN ('pending', 'accepted')) as has_applied`).
-		Joins("JOIN teams t ON t.id = tv.team_id").
-		Joins("JOIN users u ON u.id = t.leader_id").
-		Where("tv.status = 'open' AND t.period_id = ?", period.ID).
-		Order("tv.created_at DESC").
-		Rows()
+	rows, err := h.DB.Raw(`
+		SELECT tv.id, tv.team_id, tv.created_by, t.name as team_name, t.leader_id, u.full_name as leader_name,
+		       u.email as leader_email, tv.scheme_code, tv.title, tv.role_name, tv.target_faculty,
+		       tv.target_major, tv.skills, tv.slots, tv.description, tv.status, tv.created_at,
+		       (SELECT COUNT(*) FROM team_members tm WHERE tm.team_id = tv.team_id AND tm.invitation_status NOT IN ('rejected', 'removed')) as member_count,
+		       EXISTS(SELECT 1 FROM team_join_requests tjr WHERE tjr.vacancy_id = tv.id AND tjr.student_id = ? AND tjr.status IN ('pending', 'accepted')) as has_applied
+		FROM team_vacancies tv
+		JOIN teams t ON t.id = tv.team_id
+		JOIN users u ON u.id = t.leader_id
+		WHERE tv.status = 'open' AND t.period_id = ?
+		ORDER BY tv.created_at DESC
+	`, userID, period.ID).Rows()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal memuat daftar lowongan rekrutmen"})
 		return

@@ -185,7 +185,7 @@ func (h StudentHandler) GetDashboard(c *gin.Context) {
 			Select("tm.student_id, u.full_name as name, sp.student_number, tm.member_role, tm.invitation_status").
 			Joins("JOIN users u ON u.id = tm.student_id").
 			Joins("LEFT JOIN student_profiles sp ON sp.user_id = tm.student_id").
-			Where("tm.team_id = ? AND tm.invitation_status = 'accepted'", team.ID).
+			Where("tm.team_id = ? AND tm.invitation_status NOT IN ('rejected', 'removed')", team.ID).
 			Order("CASE WHEN tm.member_role = 'leader' THEN 0 ELSE 1 END, tm.joined_at ASC").
 			Rows()
 		if err == nil {
@@ -460,10 +460,14 @@ func (h StudentHandler) GetSupervisors(c *gin.Context) {
 func (h StudentHandler) GetStudents(c *gin.Context) {
 	currentUserID := getUserIDFromContext(c)
 	query := h.DB.Table("users u").
-		Select(`u.id, u.full_name as name, u.email, sp.student_number as npm, sp.faculty,
-		        sp.department, sp.study_program as study_program, sp.entry_year, sp.academic_status,
+		Select(`u.id, u.full_name as name, u.email, COALESCE(sp.student_number, '-') as npm,
+		        COALESCE(sp.faculty, 'Universitas Lampung') as faculty,
+		        COALESCE(sp.department, '') as department,
+		        COALESCE(sp.study_program, 'Universitas Lampung') as study_program,
+		        COALESCE(sp.entry_year, 0) as entry_year,
+		        COALESCE(sp.academic_status, 'active') as academic_status,
 		        COALESCE(sp.biography, '') as bio`).
-		Joins("JOIN student_profiles sp ON sp.user_id = u.id").
+		Joins("LEFT JOIN student_profiles sp ON sp.user_id = u.id").
 		Where(`u.account_status = 'active' AND EXISTS (
 			SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
 			WHERE ur.user_id = u.id AND r.code = 'mahasiswa'
