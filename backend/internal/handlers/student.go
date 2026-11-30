@@ -185,8 +185,8 @@ func (h StudentHandler) GetDashboard(c *gin.Context) {
 			Select("tm.student_id, u.full_name as name, sp.student_number, tm.member_role, tm.invitation_status").
 			Joins("JOIN users u ON u.id = tm.student_id").
 			Joins("LEFT JOIN student_profiles sp ON sp.user_id = tm.student_id").
-			Where("tm.team_id = ?", team.ID).
-			Order("tm.member_role DESC").
+			Where("tm.team_id = ? AND tm.invitation_status = 'accepted'", team.ID).
+			Order("CASE WHEN tm.member_role = 'leader' THEN 0 ELSE 1 END, tm.joined_at ASC").
 			Rows()
 		if err == nil {
 			defer rows.Close()
@@ -336,8 +336,8 @@ func (h StudentHandler) GetDashboard(c *gin.Context) {
 	}
 	if teamFound {
 		data["team"] = gin.H{
-			"id": team.ID, "name": team.Name, "status": team.Status,
-			"leaderId": team.LeaderID, "members": teamMembers,
+			"id": team.ID, "name": team.Name, "schemeCode": orDefault(team.SchemeCode, "PKM-KC"),
+			"status": team.Status, "leaderId": team.LeaderID, "members": teamMembers,
 		}
 	}
 	if proposalFound {
@@ -382,12 +382,30 @@ func (h StudentHandler) GetSchemes(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": schemes})
 }
 
-// GetSupervisors mengembalikan direktori dosen (untuk pilihan pembimbing).
+// GetSupervisors mengembalikan direktori dosen aktif (untuk pilihan pembimbing).
 func (h StudentHandler) GetSupervisors(c *gin.Context) {
+	userID := getUserIDFromContext(c)
+	var currentProposalID string
+	if userID != "" {
+		if period, err := h.currentPeriod(); err == nil {
+			if team, found := h.findTeam(userID, period.ID); found {
+				var prop models.Proposal
+				if h.DB.Where("team_id = ?", team.ID).Order("updated_at DESC, created_at DESC").First(&prop).Error == nil {
+					currentProposalID = prop.ID
+				}
+			}
+		}
+	}
+
 	rows, err := h.DB.Table("users u").
 		Select(`u.id, u.full_name as name, u.email, lp.lecturer_number, lp.faculty,
-		        lp.department, lp.study_program, lp.academic_position, lp.supervision_capacity`).
+		        lp.department, lp.study_program, lp.academic_position, lp.supervision_capacity,
+		        (SELECT COUNT(*) FROM proposal_supervisors ps WHERE ps.lecturer_id = u.id) as active_supervised_count`).
 		Joins("JOIN lecturer_profiles lp ON lp.user_id = u.id").
+		Where(`u.account_status = 'active' AND EXISTS (
+			SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+			WHERE ur.user_id = u.id AND r.code = 'dosen'
+		)`).
 		Order("u.full_name ASC").
 		Rows()
 	if err != nil {
@@ -396,24 +414,42 @@ func (h StudentHandler) GetSupervisors(c *gin.Context) {
 	}
 	defer rows.Close()
 
+	requestedLecturers := map[string]string{}
+	if currentProposalID != "" {
+		var sReqs []models.SupervisorRequest
+		h.DB.Where("proposal_id = ? AND status IN ('pending', 'accepted')", currentProposalID).Find(&sReqs)
+		for _, r := range sReqs {
+			requestedLecturers[r.LecturerID] = r.Status
+		}
+		var pSups []models.ProposalSupervisor
+		h.DB.Where("proposal_id = ?", currentProposalID).Find(&pSups)
+		for _, s := range pSups {
+			requestedLecturers[s.LecturerID] = "accepted"
+		}
+	}
+
 	items := []gin.H{}
 	for rows.Next() {
 		var d struct {
-			ID                  string `json:"id"`
-			Name                string `json:"name"`
-			Email               string `json:"email"`
-			LecturerNumber      string `json:"lecturerNumber"`
-			Faculty             string `json:"faculty"`
-			Department          string `json:"department"`
-			StudyProgram        string `json:"studyProgram"`
-			AcademicPosition    string `json:"academicPosition"`
-			SupervisionCapacity int    `json:"supervisionCapacity"`
+			ID                    string `json:"id"`
+			Name                  string `json:"name"`
+			Email                 string `json:"email"`
+			LecturerNumber        string `json:"lecturerNumber"`
+			Faculty               string `json:"faculty"`
+			Department            string `json:"department"`
+			StudyProgram          string `json:"studyProgram"`
+			AcademicPosition      string `json:"academicPosition"`
+			SupervisionCapacity   int    `json:"supervisionCapacity"`
+			ActiveSupervisedCount int64  `json:"activeSupervisedCount"`
 		}
 		if h.DB.ScanRows(rows, &d) == nil {
+			reqStatus := requestedLecturers[d.ID]
 			items = append(items, gin.H{
 				"id": d.ID, "name": d.Name, "email": d.Email, "lecturerNumber": d.LecturerNumber,
 				"faculty": d.Faculty, "department": d.Department, "studyProgram": d.StudyProgram,
 				"academicPosition": d.AcademicPosition, "supervisionCapacity": d.SupervisionCapacity,
+				"activeSupervisedCount": d.ActiveSupervisedCount,
+				"requestStatus":         reqStatus,
 			})
 		}
 	}
@@ -427,7 +463,11 @@ func (h StudentHandler) GetStudents(c *gin.Context) {
 		Select(`u.id, u.full_name as name, u.email, sp.student_number as npm, sp.faculty,
 		        sp.department, sp.study_program as study_program, sp.entry_year, sp.academic_status,
 		        COALESCE(sp.biography, '') as bio`).
-		Joins("JOIN student_profiles sp ON sp.user_id = u.id")
+		Joins("JOIN student_profiles sp ON sp.user_id = u.id").
+		Where(`u.account_status = 'active' AND EXISTS (
+			SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+			WHERE ur.user_id = u.id AND r.code = 'mahasiswa'
+		)`)
 
 	if currentUserID != "" {
 		query = query.Where("u.id <> ?", currentUserID)
@@ -1294,109 +1334,7 @@ func (h StudentHandler) GetTeamInvitations(c *gin.Context) {
 		return
 	}
 
-	// 1. Undangan Masuk: Ditujukan kepada mahasiswa yang sedang login (recipient_id = userID)
-	incoming := []gin.H{}
-	incRows, err := h.DB.Table("team_invitations ti").
-		Select(`ti.id, ti.team_id, t.name as team_name, ti.sender_id, u.full_name as sender_name, u.email as sender_email,
-		        COALESCE(sp.faculty, '') as sender_faculty, COALESCE(sp.study_program, sp.department, '') as sender_prodi,
-		        ti.role_offered, ti.message, ti.status, ti.created_at, ti.responded_at`).
-		Joins("JOIN teams t ON t.id = ti.team_id").
-		Joins("JOIN users u ON u.id = ti.sender_id").
-		Joins("LEFT JOIN student_profiles sp ON sp.user_id = u.id").
-		Where("ti.recipient_id = ?", userID).
-		Order("ti.created_at DESC").
-		Rows()
-	if err == nil {
-		defer incRows.Close()
-		for incRows.Next() {
-			var r struct {
-				ID            string     `json:"id"`
-				TeamID        string     `json:"teamId"`
-				TeamName      string     `json:"teamName"`
-				SenderID      string     `json:"senderId"`
-				SenderName    string     `json:"senderName"`
-				SenderEmail   string     `json:"senderEmail"`
-				SenderFaculty string     `json:"senderFaculty"`
-				SenderProdi   string     `json:"senderProdi"`
-				RoleOffered   string     `json:"roleOffered"`
-				Message       string     `json:"message"`
-				Status        string     `json:"status"`
-				CreatedAt     time.Time  `json:"createdAt"`
-				RespondedAt   *time.Time `json:"respondedAt"`
-			}
-			if h.DB.ScanRows(incRows, &r) == nil {
-				incoming = append(incoming, gin.H{
-					"id":            r.ID,
-					"teamId":        r.TeamID,
-					"teamName":      r.TeamName,
-					"senderId":      r.SenderID,
-					"senderName":    r.SenderName,
-					"senderEmail":   r.SenderEmail,
-					"senderFaculty": r.SenderFaculty,
-					"senderProdi":   r.SenderProdi,
-					"roleOffered":   r.RoleOffered,
-					"message":       r.Message,
-					"status":        r.Status,
-					"createdAt":     r.CreatedAt,
-					"respondedAt":   r.RespondedAt,
-				})
-			}
-		}
-	}
-
-	// 2. Undangan Keluar: Dikirimkan oleh mahasiswa ini atau atas nama tim yang dipimpinnya
-	outgoing := []gin.H{}
-	outRows, err := h.DB.Table("team_invitations ti").
-		Select(`ti.id, ti.team_id, t.name as team_name, ti.recipient_id, u.full_name as recipient_name, u.email as recipient_email,
-		        COALESCE(sp.student_number, '') as recipient_npm, COALESCE(sp.faculty, '') as recipient_faculty,
-		        COALESCE(sp.study_program, sp.department, '') as recipient_prodi,
-		        ti.role_offered, ti.message, ti.status, ti.created_at, ti.responded_at`).
-		Joins("JOIN teams t ON t.id = ti.team_id").
-		Joins("JOIN users u ON u.id = ti.recipient_id").
-		Joins("LEFT JOIN student_profiles sp ON sp.user_id = u.id").
-		Where("ti.sender_id = ? OR t.leader_id = ?", userID, userID).
-		Order("ti.created_at DESC").
-		Rows()
-	if err == nil {
-		defer outRows.Close()
-		for outRows.Next() {
-			var r struct {
-				ID               string     `json:"id"`
-				TeamID           string     `json:"teamId"`
-				TeamName         string     `json:"teamName"`
-				RecipientID      string     `json:"recipientId"`
-				RecipientName    string     `json:"recipientName"`
-				RecipientEmail   string     `json:"recipientEmail"`
-				RecipientNPM     string     `json:"recipientNpm"`
-				RecipientFaculty string     `json:"recipientFaculty"`
-				RecipientProdi   string     `json:"recipientProdi"`
-				RoleOffered      string     `json:"roleOffered"`
-				Message          string     `json:"message"`
-				Status           string     `json:"status"`
-				CreatedAt        time.Time  `json:"createdAt"`
-				RespondedAt      *time.Time `json:"respondedAt"`
-			}
-			if h.DB.ScanRows(outRows, &r) == nil {
-				outgoing = append(outgoing, gin.H{
-					"id":               r.ID,
-					"teamId":           r.TeamID,
-					"teamName":         r.TeamName,
-					"recipientId":      r.RecipientID,
-					"recipientName":    r.RecipientName,
-					"recipientEmail":   r.RecipientEmail,
-					"recipientNpm":     r.RecipientNPM,
-					"recipientFaculty": r.RecipientFaculty,
-					"recipientProdi":   r.RecipientProdi,
-					"roleOffered":      r.RoleOffered,
-					"message":          r.Message,
-					"status":           r.Status,
-					"createdAt":        r.CreatedAt,
-					"respondedAt":      r.RespondedAt,
-				})
-			}
-		}
-	}
-
+	incoming, outgoing := h.listTeamInvitationsData(userID)
 	c.JSON(http.StatusOK, gin.H{"data": gin.H{
 		"incoming": incoming,
 		"outgoing": outgoing,
@@ -1472,10 +1410,21 @@ func (h StudentHandler) SendTeamInvitation(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal menyiapkan tim pengusul"})
 		return
 	}
+	if team.LeaderID != userID {
+		c.JSON(http.StatusForbidden, gin.H{"message": "Hanya ketua tim yang dapat mengundang anggota baru ke tim"})
+		return
+	}
+
+	var memberCount int64
+	h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND invitation_status = 'accepted'", team.ID).Count(&memberCount)
+	if memberCount >= 5 {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "Batas kuota maksimum tim (5 mahasiswa) telah terpenuhi"})
+		return
+	}
 
 	// 3. Periksa apakah sudah menjadi anggota tim
 	var existingMember models.TeamMember
-	if err := h.DB.Where("team_id = ? AND student_id = ?", team.ID, recipient.ID).First(&existingMember).Error; err == nil {
+	if err := h.DB.Where("team_id = ? AND student_id = ? AND invitation_status = 'accepted'", team.ID, recipient.ID).First(&existingMember).Error; err == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "Mahasiswa sudah menjadi anggota tim ini"})
 		return
 	}
@@ -1522,7 +1471,7 @@ func (h StudentHandler) SendTeamInvitation(c *gin.Context) {
 		NotificationType: "invitation",
 		Title:            "Undangan Bergabung Tim PKM",
 		Message:          fmt.Sprintf("%s mengundang Anda bergabung ke dalam %s sebagai %s.", sender.FullName, team.Name, role),
-		TargetURL:        "#tim",
+		TargetURL:        "#mahasiswa/tim",
 		IsRead:           false,
 		CreatedAt:        time.Now(),
 	}
@@ -1580,45 +1529,59 @@ func (h StudentHandler) RespondTeamInvitation(c *gin.Context) {
 	if req.Action == "accept" {
 		// Periksa kuota anggota tim maksimum (5 orang sesuai aturan Belmawa)
 		var memberCount int64
-		h.DB.Model(&models.TeamMember{}).Where("team_id = ?", inv.TeamID).Count(&memberCount)
+		h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND invitation_status = 'accepted'", inv.TeamID).Count(&memberCount)
 		if memberCount >= 5 {
 			c.JSON(http.StatusBadRequest, gin.H{"message": "Batas kuota maksimum tim (5 mahasiswa) telah terpenuhi"})
 			return
 		}
 
-		// Mahasiswa yang masih menjadi ketua tim lain pada periode yang sama:
-		// tim kosong tanpa usulan dibersihkan, tim yang sudah punya usulan ditolak.
-		var ownTeams []models.Team
-		h.DB.Where("leader_id = ? AND period_id = ? AND id <> ?", userID, team.PeriodID, inv.TeamID).Find(&ownTeams)
-		for _, own := range ownTeams {
-			var ownProposals, ownMembers int64
-			h.DB.Model(&models.Proposal{}).Where("team_id = ?", own.ID).Count(&ownProposals)
-			h.DB.Model(&models.TeamMember{}).Where("team_id = ? AND student_id <> ?", own.ID, userID).Count(&ownMembers)
-			if ownProposals > 0 || ownMembers > 0 {
-				c.JSON(http.StatusConflict, gin.H{"message": "Anda masih menjadi ketua " + own.Name + ". Hapus usulan dan keluarkan anggota tim Anda terlebih dahulu sebelum bergabung ke tim lain."})
-				return
-			}
-		}
-		for _, own := range ownTeams {
-			h.DB.Delete(&models.Team{}, "id = ?", own.ID)
-		}
-
-		inv.Status = "accepted"
-		inv.RespondedAt = &now
-		if err := h.DB.Save(&inv).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal memperbarui status undangan"})
+		// Validasi aturan 1 mahasiswa = 1 tim per periode (baik sebagai ketua maupun anggota).
+		conflictMsg, emptyOwnTeamIDs := h.checkStudentAvailableForTeam(userID, team.PeriodID, inv.TeamID)
+		if conflictMsg != "" {
+			c.JSON(http.StatusConflict, gin.H{"message": conflictMsg})
 			return
 		}
 
-		// Tambahkan mahasiswa ke team_members
-		member := models.TeamMember{
-			TeamID:           inv.TeamID,
-			StudentID:        userID,
-			MemberRole:       "member",
-			InvitationStatus: "accepted",
-			JoinedAt:         &now,
+		txErr := h.DB.Transaction(func(tx *gorm.DB) error {
+			for _, emptyID := range emptyOwnTeamIDs {
+				if err := tx.Delete(&models.Team{}, "id = ?", emptyID).Error; err != nil {
+					return err
+				}
+			}
+
+			inv.Status = "accepted"
+			inv.RespondedAt = &now
+			if err := tx.Save(&inv).Error; err != nil {
+				return err
+			}
+
+			var existingMember models.TeamMember
+			if tx.Where("team_id = ? AND student_id = ?", inv.TeamID, userID).First(&existingMember).Error == gorm.ErrRecordNotFound {
+				if err := tx.Create(&models.TeamMember{
+					TeamID:           inv.TeamID,
+					StudentID:        userID,
+					MemberRole:       "member",
+					InvitationStatus: "accepted",
+					JoinedAt:         &now,
+				}).Error; err != nil {
+					return err
+				}
+			} else {
+				tx.Model(&models.TeamMember{}).
+					Where("team_id = ? AND student_id = ?", inv.TeamID, userID).
+					Updates(map[string]interface{}{"invitation_status": "accepted", "joined_at": &now})
+			}
+
+			tx.Model(&models.TeamJoinRequest{}).
+				Where("team_id = ? AND student_id = ? AND status = 'pending'", inv.TeamID, userID).
+				Updates(map[string]interface{}{"status": "accepted", "responded_at": &now})
+
+			return nil
+		})
+		if txErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal memproses penerimaan undangan tim"})
+			return
 		}
-		h.DB.Create(&member)
 
 		// Notifikasi balik ke pengirim undangan (Ketua Tim)
 		h.DB.Create(&models.Notification{
@@ -1627,7 +1590,7 @@ func (h StudentHandler) RespondTeamInvitation(c *gin.Context) {
 			NotificationType: "invitation",
 			Title:            "Undangan Tim Diterima!",
 			Message:          fmt.Sprintf("%s telah menerima undangan dan resmi bergabung ke dalam %s!", recipient.FullName, team.Name),
-			TargetURL:        "#tim",
+			TargetURL:        "#mahasiswa/tim",
 			IsRead:           false,
 			CreatedAt:        now,
 		})
@@ -1655,7 +1618,7 @@ func (h StudentHandler) RespondTeamInvitation(c *gin.Context) {
 		NotificationType: "invitation",
 		Title:            "Undangan Tim Ditolak",
 		Message:          fmt.Sprintf("%s belum dapat bergabung ke dalam %s saat ini.", recipient.FullName, team.Name),
-		TargetURL:        "#tim",
+		TargetURL:        "#mahasiswa/tim",
 		IsRead:           false,
 		CreatedAt:        now,
 	})

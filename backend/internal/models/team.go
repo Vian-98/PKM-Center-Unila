@@ -5,12 +5,13 @@ import "time"
 // ---------- TIM PKM ----------
 
 type Team struct {
-	ID        string    `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
-	PeriodID  string    `json:"periodId" gorm:"column:period_id;type:uuid;not null"`
-	LeaderID  string    `json:"leaderId" gorm:"column:leader_id;type:uuid;not null"`
-	Name      string    `json:"name" gorm:"not null"`
-	Status    string    `json:"status" gorm:"default:draft"`
-	CreatedAt time.Time `json:"createdAt"`
+	ID         string    `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	PeriodID   string    `json:"periodId" gorm:"column:period_id;type:uuid;not null"`
+	LeaderID   string    `json:"leaderId" gorm:"column:leader_id;type:uuid;not null"`
+	Name       string    `json:"name" gorm:"not null"`
+	SchemeCode string    `json:"schemeCode" gorm:"column:scheme_code;default:PKM-KC"`
+	Status     string    `json:"status" gorm:"default:draft"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 func (Team) TableName() string { return "teams" }
@@ -38,3 +39,35 @@ type TeamInvitation struct {
 }
 
 func (TeamInvitation) TableName() string { return "team_invitations" }
+
+type TeamVacancy struct {
+	ID            string    `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	TeamID        string    `json:"teamId" gorm:"column:team_id;type:uuid;not null"`
+	CreatedBy     string    `json:"createdBy" gorm:"column:created_by;type:uuid;not null"`
+	SchemeCode    string    `json:"schemeCode" gorm:"column:scheme_code;default:PKM-KC"`
+	Title         string    `json:"title" gorm:"not null"`
+	RoleName      string    `json:"roleName" gorm:"column:role_name;not null"`
+	TargetFaculty string    `json:"targetFaculty" gorm:"column:target_faculty"`
+	TargetMajor   string    `json:"targetMajor" gorm:"column:target_major"`
+	Skills        string    `json:"skills"`
+	Slots         int       `json:"slots" gorm:"default:1"`
+	Description   string    `json:"description" gorm:"not null"`
+	Status        string    `json:"status" gorm:"default:open"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+func (TeamVacancy) TableName() string { return "team_vacancies" }
+
+type TeamJoinRequest struct {
+	ID          string     `json:"id" gorm:"type:uuid;primaryKey;default:gen_random_uuid()"`
+	VacancyID   *string    `json:"vacancyId" gorm:"column:vacancy_id;type:uuid"`
+	TeamID      string     `json:"teamId" gorm:"column:team_id;type:uuid;not null"`
+	StudentID   string     `json:"studentId" gorm:"column:student_id;type:uuid;not null"`
+	AppliedRole string     `json:"appliedRole" gorm:"column:applied_role;not null"`
+	Message     string     `json:"message"`
+	Status      string     `json:"status" gorm:"default:pending"`
+	RespondedAt *time.Time `json:"respondedAt" gorm:"column:responded_at"`
+	CreatedAt   time.Time  `json:"createdAt"`
+}
+
+func (TeamJoinRequest) TableName() string { return "team_join_requests" }

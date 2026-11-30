@@ -1,141 +1,56 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import {
   Users, UserPlus, Shield, CheckCircle2, Clock, ArrowRight, UserCheck,
   Check, X, Briefcase, Plus, AlertCircle, Sparkles, Send, Trash2,
-  GraduationCap, Search, MessageSquare
+  GraduationCap, Search, MessageSquare, Edit3, LogOut
 } from 'lucide-react'
-import { loadStore, saveStore, initialSupervisorRequests } from '../lib/dosenReviewerData'
 import {
-  getIncomingRequests, saveIncomingRequests,
-  getVacancies, saveVacancies,
-  getMySentRequests, saveMySentRequests
-} from '../lib/matchmakingData'
-import { authFetch, getTeamInvitations, sendTeamInvitation, respondTeamInvitation } from '../lib/studentApi'
-import { recordNewInvitation, getIncomingInvitationsForUser, updateLocalInvitationStatus } from '../lib/teamInvitationData'
-
-// Direktori Dosen Pembimbing Resmi yang memiliki akun terdaftar dan aktif di sistem PKM Center
-const DOSEN_LIST = [
-  {
-    id: 'user-dosen-budi',
-    name: 'Dr. Budi Santoso, S.T., M.T.',
-    email: 'dosen@pkm.unila.ac.id',
-    faculty: 'Fakultas Teknik',
-    prodi: 'Teknik Elektro',
-    nidn: '0015048201',
-    nip: '198204152008121002',
-    bidang: ['Edge AI', 'Internet of Things', 'Sistem Tertanam'],
-    badge: 'Akun Aktif • Pembimbing PIMNAS',
-    quota: '4/10 Bimbingan',
-    bio: 'Fokus riset otomasi cerdas, instrumentasi industri, dan komputasi edge untuk pertanian dan kebencanaan.',
-  },
-  {
-    id: 'user-dosen-sri',
-    name: 'Dr. Ir. Sri Mulyani, M.T.',
-    email: 'dosen.reviewer@pkm.unila.ac.id',
-    faculty: 'Fakultas Pertanian',
-    prodi: 'Teknologi Hasil Pertanian',
-    nidn: '0020087501',
-    nip: '197508202001122001',
-    bidang: ['Teknologi Pangan', 'Hilirisasi Hasil Pertanian', 'Bioteknologi Pascapanen'],
-    badge: 'Akun Aktif • Dosen & Reviewer PKM',
-    quota: '3/10 Bimbingan',
-    bio: 'Fasilitasi hilirisasi produk pertanian, formulasi kemasan ramah lingkungan, dan pendampingan UMKM olahan pangan lokal Lampung.',
-  },
-]
-
-// Direktori awal Rekan Mahasiswa Terdaftar di Sistem
-const DB_REGISTERED_STUDENTS = [
-  {
-    id: 'mhs-1',
-    name: 'Favian Rifqi Pratama',
-    email: 'mhs1@pkm.unila.ac.id',
-    faculty: 'FMIPA',
-    prodi: 'Ilmu Komputer',
-    npm: '2217051001',
-    bio: 'Fokus riset Computer Vision, deep learning, dan full-stack app. Siap jadi lead programmer.',
-    skema: 'PKM-KC',
-    target: 'Fakultas Teknik / FP',
-    skills: ['Python', 'TensorFlow', 'React / Vite', 'Computer Vision']
-  },
-  {
-    id: 'mhs-2',
-    name: 'Ahmad Fauzi',
-    email: 'mhs2@pkm.unila.ac.id',
-    faculty: 'Fakultas Teknik',
-    prodi: 'Teknik Mesin',
-    npm: '2215061002',
-    bio: 'Spesialis perancangan mekanik, CAD/SolidWorks, 3D printing, dan aktuator robotik.',
-    skema: 'PKM-KC',
-    target: 'FMIPA / FEB',
-    skills: ['CAD SolidWorks', '3D Printing', 'Mekanika Fluida', 'Arduino']
-  },
-  {
-    id: 'mhs-3',
-    name: 'Siti Nurhaliza',
-    email: 'mhs3@pkm.unila.ac.id',
-    faculty: 'Fakultas Pertanian',
-    prodi: 'Agribisnis',
-    npm: '2114131003',
-    bio: 'Berpengalaman dalam riset kelayakan usaha tani, BMC, dan kemitraan UMKM binaan di Pesawaran.',
-    skema: 'PKM-K',
-    target: 'Fakultas Teknik / FEB',
-    skills: ['Analisis Kelayakan Usaha', 'Supply Chain Agribisnis', 'Pemberdayaan Petani', 'Pitching Bisnis']
-  },
-  {
-    id: 'mhs-4',
-    name: 'Dewi Sartika',
-    email: 'dewi.sartika@student.unila.ac.id',
-    faculty: 'FEB',
-    prodi: 'Akuntansi & Keuangan',
-    npm: '2111031024',
-    bio: 'Menyusun RAB realistis, analisis cashflow, BEP, dan kepatuhan perpajakan PKM Kewirausahaan.',
-    skema: 'PKM-K',
-    target: 'Semua Fakultas',
-    skills: ['Rencana Anggaran Biaya (RAB)', 'Laporan Keuangan', 'Cost-Benefit Analysis', 'Excel Pro']
-  },
-  {
-    id: 'mhs-5',
-    name: 'Bima Satria',
-    email: 'bima.satria@student.unila.ac.id',
-    faculty: 'Fakultas Pertanian',
-    prodi: 'Agronomi & Hortikultura',
-    npm: '2114021008',
-    bio: 'Riset uji efikasi pupuk organik cair, kultur jaringan pisang mas, dan metodologi lapangan.',
-    skema: 'PKM-RE',
-    target: 'FMIPA Kimia / Biologi',
-    skills: ['Uji Lapangan', 'Statistika Rancangan Percobaan', 'Kultur Jaringan', 'Fisiologi Tanaman']
-  },
-  {
-    id: 'mhs-6',
-    name: 'Rian Saputra',
-    email: 'rian.saputra@student.unila.ac.id',
-    faculty: 'FMIPA',
-    prodi: 'Kimia Terapan',
-    npm: '2117021045',
-    bio: 'Penelitian bio-briket, pirolisis biomassa limbah kopi, dan pengujian FTIR / kalorimeter bom.',
-    skema: 'PKM-RE',
-    target: 'Fakultas Teknik',
-    skills: ['Spektroskopi FTIR', 'Karakterisasi Bahan', 'Kimia Organik', 'Bio-Briket']
-  },
-]
+  getStudents,
+  getSupervisors,
+  getTeamManagement,
+  saveTeamInfo,
+  removeTeamMember,
+  sendTeamInvitation,
+  cancelTeamInvitation,
+  respondTeamInvitation,
+  getTeamVacancies,
+  createTeamVacancy,
+  deleteTeamVacancy,
+  applyToTeamVacancy,
+  respondTeamJoinRequest,
+  requestSupervisor,
+} from '../lib/studentApi'
 
 const FACULTIES = [
   'Semua Fakultas',
   'Fakultas Teknik',
   'FMIPA',
-  'FKIP',
   'Fakultas Pertanian',
   'FEB',
-  'Fakultas Hukum',
-  'Fakultas Kedokteran',
+  'FKIP',
   'FISIP',
+  'Fakultas Kedokteran',
+  'Fakultas Hukum',
 ]
 
-function getSkillsForStudent(studyProgram = '', faculty = '') {
-  const sp = (studyProgram || '').toLowerCase()
+const PKM_SCHEMES = [
+  { code: 'PKM-RE', label: 'PKM-RE (Riset Eksakta)' },
+  { code: 'PKM-RSH', label: 'PKM-RSH (Riset Sosial Humaniora)' },
+  { code: 'PKM-K', label: 'PKM-K (Kewirausahaan)' },
+  { code: 'PKM-PM', label: 'PKM-PM (Pengabdian Masyarakat)' },
+  { code: 'PKM-PI', label: 'PKM-PI (Penerapan Iptek)' },
+  { code: 'PKM-KC', label: 'PKM-KC (Karsa Cipta)' },
+  { code: 'PKM-KI', label: 'PKM-KI (Karya Inovatif)' },
+  { code: 'PKM-VGK', label: 'PKM-VGK (Video Gagasan Konstruktif)' },
+  { code: 'PKM-GFT', label: 'PKM-GFT (Gagasan Futuristik Tertulis)' },
+  { code: 'PKM-AI', label: 'PKM-AI (Artikel Ilmiah)' },
+]
+
+function getSkillsForStudent(prodi = '', faculty = '') {
+  const sp = (prodi || '').toLowerCase()
   const fac = (faculty || '').toLowerCase()
   if (sp.includes('komputer') || sp.includes('informatika')) {
-    return ['Kecerdasan Buatan', 'Computer Vision', 'Fullstack Web', 'Internet of Things']
+    return ['AI & Computer Vision', 'Pengembangan Web/App', 'IoT Systems', 'Software Engineering']
   }
   if (sp.includes('elektro')) {
     return ['Smart IoT', 'Edge AI', 'Otomasi Hardware', 'C++ / MicroPython']
@@ -170,91 +85,74 @@ function getSkemaForStudent(faculty = '') {
   return 'PKM-KC'
 }
 
-function getTargetForStudent(faculty = '') {
+function getSkillsForDosen(prodi = '', faculty = '') {
+  const sp = (prodi || '').toLowerCase()
   const fac = (faculty || '').toLowerCase()
-  if (fac.includes('teknik')) return 'FMIPA / FEB / Pertanian'
-  if (fac.includes('mipa')) return 'Fakultas Teknik / Kedokteran'
-  if (fac.includes('pertanian')) return 'Fakultas Teknik / FEB'
-  if (fac.includes('feb')) return 'Fakultas Teknik / FMIPA'
-  return 'Semua Fakultas Terkait'
+  if (sp.includes('elektro') || fac.includes('teknik')) {
+    return ['Internet of Things', 'Sistem Tertanam', 'Rekayasa Teknologi', 'Karsa Cipta']
+  }
+  if (sp.includes('komputer') || sp.includes('informatika') || fac.includes('mipa')) {
+    return ['Kecerdasan Buatan', 'Rekayasa Perangkat Lunak', 'Sains Data', 'Karya Inovatif']
+  }
+  if (fac.includes('pertanian')) {
+    return ['Teknologi Pangan', 'Hilirisasi Pertanian', 'Agroteknologi']
+  }
+  return ['Pembimbing PKM Unila', 'Metodologi Riset', 'Pendampingan Proposal']
 }
 
-function getDefaultTeam(u) {
-  const isNadia = u?.email === 'mahasiswa@pkm.unila.ac.id' || u?.username === 'mahasiswa'
-  if (isNadia) {
-    return {
-      id: 'team-my',
-      name: 'Tim PKM Unggulan Unila',
-      leader: 'Nadia Putri Maharani',
-      leaderEmail: 'mahasiswa@pkm.unila.ac.id',
-      scheme: 'PKM-KC',
-      dosenPembimbing: {
-        id: 'user-dosen-budi',
-        name: 'Dr. Budi Santoso, S.T., M.T.',
-        email: 'dosen@pkm.unila.ac.id',
-        prodi: 'Teknik Elektro FT',
-        status: 'Disetujui'
-      },
-      members: [
-        { name: 'Nadia Putri Maharani', role: 'Ketua Pengusul', prodi: 'S1 Teknik Elektro', npm: '2117051001' },
-        { name: 'Rian Saputra', role: 'Anggota 1', prodi: 'S1 Kimia FMIPA', npm: '2117021045' },
-        { name: 'Fajar Nugroho', role: 'Anggota 2', prodi: 'S1 Proteksi Tanaman FP', npm: '2114011022' },
-      ],
-      invitations: [
-        { id: 'inv-1', name: 'Dewi Sartika', faculty: 'Fakultas Ekonomi & Bisnis', role: 'Analisis Finansial & Bisnis', status: 'Menunggu Konfirmasi', date: '14 Okt 2026' }
-      ]
-    }
-  }
+const getInitials = (name) => {
+  if (!name) return 'U'
+  return name.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase()
+}
 
-  const uKey = u?.email ? u.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : (u?.id || 'guest')
-  const name = u?.name || 'Mahasiswa'
-  const npm = u?.studentNumber || u?.npm || '-'
-  const prodi = u?.studyProgram || u?.department || u?.faculty || 'Universitas Lampung'
-
-  return {
-    id: `team-${uKey}`,
-    name: `Tim PKM ${name}`,
-    leader: name,
-    leaderEmail: u?.email || '',
-    scheme: 'PKM-KC',
-    dosenPembimbing: null,
-    members: [
-      { name, role: 'Ketua Pengusul', prodi, npm }
-    ],
-    invitations: []
-  }
+const INV_STATUS_LABEL = {
+  pending: 'Menunggu Konfirmasi',
+  accepted: 'Diterima',
+  rejected: 'Ditolak',
+  cancelled: 'Dibatalkan',
 }
 
 export function TeamManagement({ user, initialTab = 'tim' }) {
   const userKey = user?.email ? user.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : (user?.id || 'guest')
-  const isNadia = user?.email === 'mahasiswa@pkm.unila.ac.id' || user?.username === 'mahasiswa'
-
-  // Tab aktif: 'tim' | 'dosen' | 'mahasiswa' | 'lowongan'
   const [activeTab, setActiveTab] = useState(initialTab || 'tim')
 
-  // Sinkronisasi tab saat initialTab berubah dari navigasi luar
   useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab)
-    }
+    if (initialTab) setActiveTab(initialTab)
   }, [initialTab])
 
-  // State Manajemen Tim
-  const [team, setTeam] = useState(() => loadStore(`pkm_mhs_team_${userKey}`, getDefaultTeam(user)))
-  const [allRequests, setAllRequests] = useState(getIncomingRequests)
-  const [allVacancies, setAllVacancies] = useState(getVacancies)
-  const [incomingInvites, setIncomingInvites] = useState(() => getIncomingInvitationsForUser(user))
-  const [showVacancyModal, setShowVacancyModal] = useState(false)
-  const [alertMsg, setAlertMsg] = useState('')
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [activeTab])
 
-  // State Pencarian Dosen & Mahasiswa
+  // State Data Nyata dari PostgreSQL
+  const [loading, setLoading] = useState(true)
+  const [team, setTeam] = useState(null)
+  const [supervisor, setSupervisor] = useState(null)
+  const [incomingInvites, setIncomingInvites] = useState([])
+  const [outgoingInvites, setOutgoingInvites] = useState([])
+  const [incomingRequests, setIncomingRequests] = useState([])
+  const [vacancies, setVacancies] = useState([])
+  const [dosenList, setDosenList] = useState([])
+  const [mahasiswaList, setMahasiswaList] = useState([])
+
+  // Feedback & Busy State
+  const [alertMsg, setAlertMsg] = useState('')
+  const [errorMsg, setErrorMsg] = useState('')
+  const [busyKey, setBusyKey] = useState('')
+
+  // Filter & Pencarian
   const [searchQuery, setSearchQuery] = useState('')
   const [facultyFilter, setFacultyFilter] = useState('Semua Fakultas')
-  const [invited, setInvited] = useState({})
-  const [mahasiswaList, setMahasiswaList] = useState(DB_REGISTERED_STUDENTS)
-  const [sentRequests, setSentRequests] = useState(() => getMySentRequests(userKey))
 
-  // Form Buat Lowongan Baru
+  // Form Buat/Edit Tim
+  const [editingTeam, setEditingTeam] = useState(false)
+  const [teamForm, setTeamForm] = useState({
+    name: '',
+    schemeCode: 'PKM-KC',
+  })
+
+  // Modal Buka Lowongan Rekrutmen
+  const [showVacancyModal, setShowVacancyModal] = useState(false)
   const [newVac, setNewVac] = useState({
     roleName: '',
     scheme: 'PKM-KC',
@@ -262,8 +160,94 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
     targetMajor: '',
     skills: '',
     description: '',
-    slots: 1
+    slots: 1,
   })
+
+  const showSuccess = (msg) => {
+    setErrorMsg('')
+    setAlertMsg(msg)
+    setTimeout(() => setAlertMsg(''), 5500)
+  }
+
+  const showError = (msg) => {
+    setAlertMsg('')
+    setErrorMsg(msg)
+    setTimeout(() => setErrorMsg(''), 6500)
+  }
+
+  const refreshAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
+    try {
+      const [teamRes, supRes, stuRes, vacRes] = await Promise.allSettled([
+        getTeamManagement(),
+        getSupervisors(),
+        getStudents(),
+        getTeamVacancies(),
+      ])
+
+      if (teamRes.status === 'fulfilled' && teamRes.value?.data) {
+        const d = teamRes.value.data
+        setTeam(d.team || null)
+        setSupervisor(d.supervisor || null)
+        setIncomingInvites((d.incomingInvitations || []).filter(i => i.status === 'pending'))
+        setOutgoingInvites(d.outgoingInvitations || [])
+        setIncomingRequests(d.incomingRequests || [])
+        if (d.team) {
+          setTeamForm({
+            name: d.team.name || '',
+            schemeCode: d.team.schemeCode || 'PKM-KC',
+          })
+        } else {
+          setTeamForm({
+            name: user?.name ? `Tim ${user.name}` : 'Tim PKM Unila',
+            schemeCode: 'PKM-KC',
+          })
+        }
+      } else if (teamRes.status === 'rejected') {
+        showError(teamRes.reason?.message || 'Gagal memuat data tim dari server.')
+      }
+
+      if (supRes.status === 'fulfilled' && Array.isArray(supRes.value?.data)) {
+        setDosenList(supRes.value.data.map(d => ({
+          id: d.id,
+          name: d.name,
+          email: d.email,
+          nidn: d.lecturerNumber || '-',
+          faculty: d.faculty || 'Universitas Lampung',
+          prodi: d.studyProgram || d.department || 'Universitas Lampung',
+          academicPosition: d.academicPosition || 'Dosen Pembimbing',
+          supervisionCapacity: d.supervisionCapacity || 10,
+          activeSupervisedCount: d.activeSupervisedCount || 0,
+          requestStatus: d.requestStatus || '',
+          bidang: getSkillsForDosen(d.studyProgram || d.department, d.faculty),
+        })))
+      }
+
+      if (stuRes.status === 'fulfilled' && Array.isArray(stuRes.value?.data)) {
+        setMahasiswaList(stuRes.value.data.map(s => ({
+          id: s.id,
+          name: s.name,
+          email: s.email,
+          faculty: s.faculty || 'Universitas Lampung',
+          prodi: s.studyProgram || s.department || 'Universitas Lampung',
+          npm: s.npm || '-',
+          bio: s.bio || `Mahasiswa aktif ${s.studyProgram || s.faculty || 'Universitas Lampung'}. Terbuka berkolaborasi dalam tim PKM.`,
+          skema: getSkemaForStudent(s.faculty),
+          skills: getSkillsForStudent(s.studyProgram || s.department, s.faculty),
+        })))
+      }
+
+      if (vacRes.status === 'fulfilled' && Array.isArray(vacRes.value?.data)) {
+        setVacancies(vacRes.value.data)
+      }
+    } finally {
+      if (!silent) setLoading(false)
+    }
+  }, [user?.name])
+
+  useEffect(() => {
+    refreshAll()
+  }, [userKey, refreshAll])
 
   useEffect(() => {
     if (!showVacancyModal) return
@@ -274,431 +258,254 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [showVacancyModal])
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
-  }, [activeTab])
-
-  // Sinkronisasi data mahasiswa live dari backend jika tersedia
-  useEffect(() => {
-    let alive = true
-    fetch('/api/students')
-      .then(res => res.json())
-      .then(result => {
-        if (!alive || !result?.data?.length) return
-        const mapped = result.data.map(s => ({
-          id: s.id,
-          name: s.name,
-          email: s.email,
-          faculty: s.faculty || 'Universitas Lampung',
-          prodi: s.studyProgram || s.department || 'Universitas Lampung',
-          npm: s.npm || '-',
-          bio: s.bio || `Mahasiswa aktif ${s.studyProgram || s.faculty} Universitas Lampung. Terbuka berkolaborasi dalam tim PKM.`,
-          skema: getSkemaForStudent(s.faculty),
-          target: getTargetForStudent(s.faculty),
-          skills: getSkillsForStudent(s.studyProgram || s.department, s.faculty)
-        }))
-        setMahasiswaList(mapped)
-      })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [])
-
-  // Sinkronisasi ketika user login berganti
-  useEffect(() => {
-    const currentTeam = loadStore(`pkm_mhs_team_${userKey}`, getDefaultTeam(user))
-    setTeam(currentTeam)
-    setAllRequests(getIncomingRequests())
-    setAllVacancies(getVacancies())
-    setIncomingInvites(getIncomingInvitationsForUser(user))
-    setSentRequests(getMySentRequests(userKey))
-
-    let alive = true
-    getTeamInvitations()
-      .then(res => {
-        if (!alive || !res?.data) return
-        const apiIncoming = res.data.incoming || []
-        const localIncoming = getIncomingInvitationsForUser(user)
-        const map = new Map()
-        localIncoming.forEach(i => map.set(i.id, i))
-        apiIncoming.forEach(i => {
-          map.set(i.id, {
-            id: i.id,
-            teamId: i.teamId,
-            teamName: i.teamName,
-            scheme: i.scheme || 'PKM-KC',
-            senderName: i.senderName,
-            senderFaculty: i.senderFaculty,
-            senderProdi: i.senderProdi,
-            roleOffered: i.roleOffered || 'Calon Anggota Multidisiplin',
-            message: i.message,
-            status: i.status,
-            createdAt: i.createdAt
-          })
-        })
-        const activePending = Array.from(map.values()).filter(i => i.status === 'pending')
-        setIncomingInvites(activePending)
-      })
-      .catch(() => {
-        if (alive) {
-          setIncomingInvites(getIncomingInvitationsForUser(user))
-        }
-      })
-
-    authFetch('/student/dashboard')
-      .then(res => {
-        if (!alive || !res?.data?.team) return
-        const backendTeam = res.data.team
-        const backendMembers = (backendTeam.members || []).map(m => ({
-          name: m.name,
-          role: m.memberRole === 'leader' ? 'Ketua Pengusul' : 'Anggota Tim',
-          prodi: m.studyProgram || m.faculty || 'Universitas Lampung',
-          npm: m.studentNumber || '-'
-        }))
-        if (backendMembers.length > 0) {
-          setTeam(prev => {
-            const updated = {
-              ...prev,
-              name: backendTeam.name || prev.name,
-              members: backendMembers
-            }
-            saveStore(`pkm_mhs_team_${userKey}`, updated)
-            return updated
-          })
-        }
-      })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [userKey])
-
-  useEffect(() => {
-    saveStore(`pkm_mhs_team_${userKey}`, team)
-  }, [team, userKey])
-
-  const getInitials = (name) => {
-    if (!name) return 'U'
-    return name.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase()
-  }
-
-  // Permintaan masuk ke tim user
-  const incomingRequests = allRequests.filter(
-    r => r.teamId === (team.id || `team-${userKey}`)
-  )
-
-  // Lowongan yang dipasang oleh tim user sendiri
-  const myVacancies = allVacancies.filter(
-    v => v.teamId === (team.id || `team-${userKey}`)
-  )
-
-  // Aksi Terima Permintaan Bergabung Mahasiswa Masuk
-  const handleAcceptRequest = (req) => {
-    if (team.members.length >= 5) {
-      setAlertMsg('Batas maksimal anggota tim (5 orang) telah tercapai sesuai pedoman Belmawa.')
-      setTimeout(() => setAlertMsg(''), 4500)
+  // Buat atau Perbarui Identitas Tim di PostgreSQL
+  const handleSaveTeam = async (e) => {
+    e.preventDefault()
+    if (!teamForm.name.trim()) {
+      showError('Nama tim wajib diisi.')
       return
     }
-
-    const newMember = {
-      name: req.studentName,
-      role: req.appliedRole || 'Anggota Tim',
-      prodi: `${req.prodi} (${req.faculty})`,
-      npm: req.npm || '-'
+    setBusyKey('save-team')
+    try {
+      const res = await saveTeamInfo({
+        name: teamForm.name.trim(),
+        schemeCode: teamForm.schemeCode,
+      })
+      setEditingTeam(false)
+      await refreshAll(true)
+      showSuccess(res?.message || 'Data tim berhasil disimpan ke database!')
+    } catch (err) {
+      showError(err.message || 'Gagal menyimpan data tim.')
+    } finally {
+      setBusyKey('')
     }
-
-    const updatedTeam = {
-      ...team,
-      members: [...team.members, newMember]
-    }
-    setTeam(updatedTeam)
-    saveStore(`pkm_mhs_team_${userKey}`, updatedTeam)
-
-    const updatedRequests = allRequests.map(r =>
-      r.id === req.id ? { ...r, status: 'accepted' } : r
-    )
-    setAllRequests(updatedRequests)
-    saveIncomingRequests(updatedRequests)
-
-    setAlertMsg(`Selamat! ${req.studentName} berhasil diterima sebagai anggota baru tim Anda!`)
-    setTimeout(() => setAlertMsg(''), 5000)
   }
 
-  // Aksi Tolak Permintaan Bergabung
-  const handleRejectRequest = (reqId, studentName) => {
-    const updated = allRequests.map(r =>
-      r.id === reqId ? { ...r, status: 'rejected' } : r
-    )
-    setAllRequests(updated)
-    saveIncomingRequests(updated)
+  // Keluarkan Anggota / Keluar dari Tim
+  const handleRemoveMember = async (member) => {
+    const isSelf = member.studentId === user?.id
+    const confirmText = isSelf
+      ? `Apakah Anda yakin ingin keluar dari ${team?.name}?`
+      : `Keluarkan ${member.name} dari keanggotaan ${team?.name}?`
+    if (!window.confirm(confirmText)) return
 
-    setAlertMsg(`Permintaan bergabung dari ${studentName} telah ditolak.`)
-    setTimeout(() => setAlertMsg(''), 4000)
+    setBusyKey(`remove-${member.studentId}`)
+    try {
+      const res = await removeTeamMember(member.studentId)
+      await refreshAll(true)
+      showSuccess(res?.message || 'Keanggotaan tim diperbarui.')
+    } catch (err) {
+      showError(err.message || 'Gagal memperbarui anggota tim.')
+    } finally {
+      setBusyKey('')
+    }
   }
 
-  // Aksi Mahasiswa: Terima Undangan Masuk dari Tim Lain
+  // Terima / Tolak Undangan Bergabung dari Tim Lain
   const handleAcceptInvite = async (inv) => {
+    setBusyKey(`accept-inv-${inv.id}`)
     try {
-      await respondTeamInvitation(inv.id, 'accept')
+      const res = await respondTeamInvitation(inv.id, 'accept')
+      await refreshAll(true)
+      showSuccess(res?.message || `Selamat! Anda telah resmi bergabung ke dalam ${inv.teamName}!`)
     } catch (err) {
-      console.warn('respondTeamInvitation API fallback to local sync:', err.message)
+      showError(err.message || 'Gagal menerima undangan tim.')
+    } finally {
+      setBusyKey('')
     }
-
-    updateLocalInvitationStatus(inv.id, 'accepted', user)
-
-    const joinedTeam = {
-      id: inv.teamId || `team-joined-${Date.now()}`,
-      name: inv.teamName,
-      leader: inv.senderName,
-      leaderEmail: inv.senderEmail || '',
-      scheme: inv.scheme || 'PKM-KC',
-      members: [
-        {
-          name: inv.senderName,
-          role: 'Ketua Pengusul',
-          prodi: inv.senderProdi || inv.senderFaculty || 'FMIPA',
-          npm: '-'
-        },
-        {
-          name: user?.name || 'Mahasiswa',
-          role: 'Anggota Tim (Multidisiplin)',
-          prodi: user?.studyProgram || user?.department || user?.faculty || 'Universitas Lampung',
-          npm: user?.studentNumber || user?.npm || '-'
-        }
-      ],
-      invitations: []
-    }
-    setTeam(joinedTeam)
-    saveStore(`pkm_mhs_team_${userKey}`, joinedTeam)
-
-    setIncomingInvites(prev => prev.filter(i => i.id !== inv.id))
-    setAlertMsg(`Selamat! Anda telah resmi bergabung ke dalam ${inv.teamName}!`)
-    setTimeout(() => setAlertMsg(''), 6000)
   }
 
-  // Aksi Mahasiswa: Tolak Undangan Bergabung dari Tim Lain
   const handleRejectInvite = async (inv) => {
+    setBusyKey(`reject-inv-${inv.id}`)
     try {
-      await respondTeamInvitation(inv.id, 'reject')
+      const res = await respondTeamInvitation(inv.id, 'reject')
+      await refreshAll(true)
+      showSuccess(res?.message || `Undangan bergabung ke ${inv.teamName} telah ditolak.`)
     } catch (err) {
-      console.warn('respondTeamInvitation API fallback to local sync:', err.message)
+      showError(err.message || 'Gagal menolak undangan tim.')
+    } finally {
+      setBusyKey('')
     }
-
-    updateLocalInvitationStatus(inv.id, 'rejected', user)
-    setIncomingInvites(prev => prev.filter(i => i.id !== inv.id))
-    setAlertMsg(`Undangan bergabung ke ${inv.teamName} telah ditolak.`)
-    setTimeout(() => setAlertMsg(''), 4500)
   }
 
-  // Aksi: Mengundang Mahasiswa atau Dosen dari Direktori
-  const handleInviteFromDirectory = async (id, name, type, studentObj = null) => {
-    setInvited(prev => ({ ...prev, [id]: true }))
-
-    if (type.includes('Mahasiswa') || type.includes('Anggota')) {
-      const existingInv = team.invitations || []
-      const roleOffered = 'Calon Anggota Multidisiplin'
-      const newInvId = `inv-${Date.now()}`
-
-      const newInv = {
-        id: newInvId,
-        name: name,
-        faculty: studentObj?.faculty || 'Universitas Lampung',
-        role: roleOffered,
-        status: 'Menunggu Konfirmasi',
-        date: 'Hari ini'
-      }
-
-      const updatedTeam = {
-        ...team,
-        invitations: [newInv, ...existingInv]
-      }
-      setTeam(updatedTeam)
-      saveStore(`pkm_mhs_team_${userKey}`, updatedTeam)
-
-      const globalInv = {
-        id: newInvId,
-        teamId: team.id || `team-${userKey}`,
-        teamName: team.name || `Tim PKM ${user?.name || 'Mahasiswa'}`,
-        scheme: team.scheme || 'PKM-KC',
-        senderId: user?.id || userKey,
-        senderName: user?.name || 'Mahasiswa',
-        senderEmail: user?.email || '',
-        senderFaculty: user?.faculty || 'Fakultas Teknik',
-        senderProdi: user?.studyProgram || user?.department || 'Teknik Elektro',
-        recipientId: studentObj?.id || id,
-        recipientName: studentObj?.name || name,
-        recipientEmail: studentObj?.email || '',
-        recipientNpm: studentObj?.npm || '',
-        recipientFaculty: studentObj?.faculty || 'Universitas Lampung',
-        recipientProdi: studentObj?.prodi || '',
-        roleOffered: roleOffered,
-        message: `Halo ${studentObj?.name || name}, kami mengundang Anda untuk bergabung ke dalam ${team.name} sebagai ${roleOffered}.`,
-        status: 'pending',
-        date: 'Hari ini',
-        createdAt: new Date().toISOString()
-      }
-      recordNewInvitation(globalInv)
-
-      try {
-        await sendTeamInvitation({
-          recipientId: studentObj?.id || id,
-          recipientEmail: studentObj?.email || '',
-          recipientNpm: studentObj?.npm || '',
-          roleOffered: roleOffered,
-          message: globalInv.message
-        })
-      } catch (err) {
-        console.warn('sendTeamInvitation API fallback to local sync:', err.message)
-      }
+  // Batalkan Undangan Keluar yang Masih Pending
+  const handleCancelOutgoingInvite = async (invId) => {
+    setBusyKey(`cancel-inv-${invId}`)
+    try {
+      const res = await cancelTeamInvitation(invId)
+      await refreshAll(true)
+      showSuccess(res?.message || 'Undangan berhasil dibatalkan.')
+    } catch (err) {
+      showError(err.message || 'Gagal membatalkan undangan.')
+    } finally {
+      setBusyKey('')
     }
-
-    if (type.includes('Dosen') || type.includes('Pembimbing')) {
-      const currentDosenReqs = loadStore('pkm_dosen_requests', initialSupervisorRequests)
-      const newDosenReq = {
-        id: `req-${Date.now()}`,
-        proposalId: 'prop-custom',
-        proposalTitle: 'Smart Agriculture IoT untuk Monitoring & Otomasi Lahan Lada Lampung Berbasis Edge AI',
-        schemeCode: 'PKM-KC',
-        teamName: isNadia ? 'AgroSense Unila' : team.name,
-        studentName: user?.name || 'Nadia Putri Maharani',
-        studentNumber: user?.studentNumber || user?.npm || '2117051001',
-        studentFaculty: user?.faculty || 'Fakultas Teknik',
-        studentProdi: user?.studyProgram || user?.department || 'Teknik Elektro',
-        requestMessage: `Selamat siang Bapak/Ibu ${name}, kami dari tim ${team.name} mengajukan permohonan kesediaan Bapak/Ibu menjadi dosen pembimbing PKM kami. Kami sangat berharap arahan dan bimbingan Bapak/Ibu.`,
-        status: 'pending',
-        responseMessage: '',
-        respondedAt: null,
-        createdAt: new Date().toISOString(),
-      }
-      saveStore('pkm_dosen_requests', [newDosenReq, ...currentDosenReqs])
-    }
-
-    setAlertMsg(`Undangan resmi berhasil dikirimkan kepada ${name} (${type})!`)
-    setTimeout(() => setAlertMsg(''), 4500)
   }
 
-  // Aksi Mahasiswa: Melamar / Mengajukan Bergabung ke Lowongan Tim Lain
-  const handleApplyToVacancy = (vacId, teamName, roleName, vacObj = {}) => {
-    const updated = { ...sentRequests, [vacId]: true }
-    setSentRequests(updated)
-    saveMySentRequests(updated, userKey)
-
-    const currentIncoming = loadStore('pkm_mhs_incoming_requests', [])
-    const applicantName = user?.name ? `${user.name} (Anda)` : 'Mahasiswa (Anda)'
-    const applicantNpm = user?.studentNumber || user?.npm || '-'
-    const applicantFaculty = user?.faculty || 'Universitas Lampung'
-    const applicantProdi = user?.studyProgram || user?.department || 'S1'
-
-    const newReq = {
-      id: `req-${Date.now()}`,
-      teamId: vacId,
-      teamName: teamName,
-      targetLeaderEmail: vacObj?.leaderEmail || '',
-      targetLeaderName: vacObj?.leaderName || '',
-      applicantEmail: user?.email || '',
-      studentName: applicantName,
-      npm: applicantNpm,
-      faculty: applicantFaculty,
-      prodi: applicantProdi,
-      skills: ['PKM Teamwork', 'Riset', 'Kolaborasi'],
-      appliedRole: roleName,
-      message: `Saya tertarik berkontribusi pada usulan ${teamName} sebagai ${roleName}.`,
-      status: 'pending',
-      createdAt: 'Baru saja'
+  // Undang Mahasiswa dari Direktori Nyata ke Tim
+  const handleInviteStudent = async (student) => {
+    setBusyKey(`invite-stu-${student.id}`)
+    try {
+      const res = await sendTeamInvitation({
+        recipientId: student.id,
+        recipientEmail: student.email,
+        recipientNpm: student.npm,
+        roleOffered: 'Calon Anggota Multidisiplin',
+        message: `Halo ${student.name}, kami mengundang Anda untuk bergabung ke dalam ${team?.name || `Tim ${user?.name || 'PKM'}`} sebagai Calon Anggota Multidisiplin.`,
+      })
+      await refreshAll(true)
+      showSuccess(res?.message || `Undangan resmi berhasil dikirimkan kepada ${student.name}!`)
+    } catch (err) {
+      showError(err.message || 'Gagal mengirimkan undangan.')
+    } finally {
+      setBusyKey('')
     }
-    saveStore('pkm_mhs_incoming_requests', [newReq, ...currentIncoming])
-
-    setAlertMsg(`Permintaan bergabung ke tim "${teamName}" untuk posisi "${roleName}" berhasil diajukan! Ketua tim akan meninjau usulanmu.`)
-    setTimeout(() => setAlertMsg(''), 5500)
   }
 
-  // Aksi Ketua: Buat Lowongan Rekrutmen Baru
-  const handleCreateVacancy = (e) => {
+  // Undang Dosen Pembimbing dari Direktori Nyata
+  const handleRequestDosen = async (dosen) => {
+    setBusyKey(`invite-dosen-${dosen.id}`)
+    try {
+      const res = await requestSupervisor({
+        lecturerId: dosen.id,
+      })
+      await refreshAll(true)
+      showSuccess(res?.message || `Permohonan bimbingan resmi berhasil dikirimkan kepada ${dosen.name}!`)
+    } catch (err) {
+      showError(err.message || 'Gagal mengirimkan permohonan pembimbing.')
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  // Buat Lowongan Rekrutmen Baru di PostgreSQL
+  const handleCreateVacancy = async (e) => {
     e.preventDefault()
     if (!newVac.roleName.trim() || !newVac.description.trim()) {
-      setAlertMsg('Mohon lengkapi judul posisi dan deskripsi peran yang dibutuhkan.')
-      setTimeout(() => setAlertMsg(''), 4000)
+      showError('Mohon lengkapi judul posisi dan deskripsi peran yang dibutuhkan.')
       return
     }
 
-    const myTeamId = team?.id || `team-${userKey}`
-    const myTeamName = team?.name || `Tim PKM ${user?.name || 'Mahasiswa'}`
-    const parsedSlots = Math.min(4, Math.max(1, Number(newVac.slots) || 1))
-
-    const createdVac = {
-      id: `vac-${Date.now()}`,
-      teamId: myTeamId,
-      teamName: myTeamName,
-      leaderName: team?.leader || user?.name || 'Mahasiswa',
-      leaderEmail: user?.email || '',
-      scheme: newVac.scheme || team?.scheme || 'PKM-KC',
-      title: `${myTeamName} · Rekrutmen Terbuka`,
-      targetFaculty: newVac.targetFaculty,
-      targetMajor: newVac.targetMajor.trim() || 'Semua Program Studi Terkait',
-      roleName: newVac.roleName.trim(),
-      skills: newVac.skills ? newVac.skills.split(',').map(s => s.trim()).filter(Boolean) : ['Kolaborasi', 'Disiplin'],
-      slots: parsedSlots,
-      description: newVac.description.trim()
+    setBusyKey('create-vacancy')
+    try {
+      const res = await createTeamVacancy({
+        roleName: newVac.roleName.trim(),
+        scheme: newVac.scheme || team?.schemeCode || 'PKM-KC',
+        targetFaculty: newVac.targetFaculty,
+        targetMajor: newVac.targetMajor.trim(),
+        skills: newVac.skills.trim(),
+        slots: Number(newVac.slots) || 1,
+        description: newVac.description.trim(),
+      })
+      setShowVacancyModal(false)
+      setSearchQuery('')
+      setFacultyFilter('Semua Fakultas')
+      setActiveTab('lowongan')
+      setNewVac({
+        roleName: '',
+        scheme: team?.schemeCode || 'PKM-KC',
+        targetFaculty: 'Fakultas Teknik',
+        targetMajor: '',
+        skills: '',
+        description: '',
+        slots: 1,
+      })
+      await refreshAll(true)
+      showSuccess(res?.message || 'Lowongan rekrutmen tim berhasil dipublikasikan!')
+    } catch (err) {
+      showError(err.message || 'Gagal mempublikasikan lowongan.')
+    } finally {
+      setBusyKey('')
     }
-
-    const updated = [createdVac, ...allVacancies]
-    setAllVacancies(updated)
-    saveVacancies(updated)
-    setShowVacancyModal(false)
-    setSearchQuery('')
-    setFacultyFilter('Semua Fakultas')
-    setActiveTab('lowongan')
-    setNewVac({
-      roleName: '',
-      scheme: team?.scheme || 'PKM-KC',
-      targetFaculty: 'Fakultas Teknik',
-      targetMajor: '',
-      skills: '',
-      description: '',
-      slots: 1
-    })
-
-    setAlertMsg('Lowongan rekrutmen tim berhasil dipublikasikan!')
-    setTimeout(() => setAlertMsg(''), 5000)
   }
 
-  // Hapus Lowongan Tim Sendiri
-  const handleDeleteVacancy = (vacId) => {
-    const updated = allVacancies.filter(v => v.id !== vacId)
-    setAllVacancies(updated)
-    saveVacancies(updated)
-    setAlertMsg('Lowongan berhasil ditutup.')
-    setTimeout(() => setAlertMsg(''), 4000)
+  // Tutup Lowongan Tim Sendiri
+  const handleDeleteVacancy = async (vacId) => {
+    setBusyKey(`del-vac-${vacId}`)
+    try {
+      const res = await deleteTeamVacancy(vacId)
+      await refreshAll(true)
+      showSuccess(res?.message || 'Lowongan berhasil ditutup.')
+    } catch (err) {
+      showError(err.message || 'Gagal menutup lowongan.')
+    } finally {
+      setBusyKey('')
+    }
   }
 
-  // Filtering Dosen
+  // Melamar ke Lowongan Tim Lain
+  const handleApplyToVacancy = async (vac) => {
+    setBusyKey(`apply-vac-${vac.id}`)
+    try {
+      const res = await applyToTeamVacancy(vac.id)
+      await refreshAll(true)
+      showSuccess(res?.message || `Permintaan bergabung ke tim "${vac.teamName}" berhasil diajukan!`)
+    } catch (err) {
+      showError(err.message || 'Gagal mengajukan diri ke lowongan.')
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  // Ketua Tim Menanggapi Permintaan Bergabung dari Bursa Lowongan
+  const handleAcceptJoinRequest = async (req) => {
+    setBusyKey(`accept-req-${req.id}`)
+    try {
+      const res = await respondTeamJoinRequest(req.id, 'accept')
+      await refreshAll(true)
+      showSuccess(res?.message || `${req.studentName} berhasil diterima ke dalam tim!`)
+    } catch (err) {
+      showError(err.message || 'Gagal menerima permintaan bergabung.')
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  const handleRejectJoinRequest = async (req) => {
+    setBusyKey(`reject-req-${req.id}`)
+    try {
+      const res = await respondTeamJoinRequest(req.id, 'reject')
+      await refreshAll(true)
+      showSuccess(res?.message || `Permintaan dari ${req.studentName} telah ditolak.`)
+    } catch (err) {
+      showError(err.message || 'Gagal menolak permintaan bergabung.')
+    } finally {
+      setBusyKey('')
+    }
+  }
+
+  // Filtering
   const filteredDosen = useMemo(() => {
-    return DOSEN_LIST.filter(d => {
+    const q = searchQuery.toLowerCase()
+    return dosenList.filter(d => {
       const matchSearch =
-        d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.prodi.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.bidang.some(b => b.toLowerCase().includes(searchQuery.toLowerCase()))
-      const matchFaculty =
-        facultyFilter === 'Semua Fakultas' || d.faculty === facultyFilter
+        !q ||
+        d.name.toLowerCase().includes(q) ||
+        d.prodi.toLowerCase().includes(q) ||
+        d.bidang.some(b => b.toLowerCase().includes(q))
+      const matchFaculty = facultyFilter === 'Semua Fakultas' || d.faculty === facultyFilter
       return matchSearch && matchFaculty
     })
-  }, [searchQuery, facultyFilter])
+  }, [dosenList, searchQuery, facultyFilter])
 
-  // Filtering Mahasiswa
   const filteredMahasiswa = useMemo(() => {
+    const q = searchQuery.toLowerCase()
     return mahasiswaList.filter(m => {
       const matchSearch =
-        m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        m.prodi.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        m.skills.some(s => s.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        m.bio.toLowerCase().includes(searchQuery.toLowerCase())
-      const matchFaculty =
-        facultyFilter === 'Semua Fakultas' || m.faculty === facultyFilter
+        !q ||
+        m.name.toLowerCase().includes(q) ||
+        m.prodi.toLowerCase().includes(q) ||
+        m.npm.toLowerCase().includes(q) ||
+        m.skills.some(s => s.toLowerCase().includes(q)) ||
+        m.bio.toLowerCase().includes(q)
+      const matchFaculty = facultyFilter === 'Semua Fakultas' || m.faculty === facultyFilter
       return matchSearch && matchFaculty
     })
   }, [mahasiswaList, searchQuery, facultyFilter])
 
-  // Filtering Lowongan
   const filteredVacancies = useMemo(() => {
     const q = searchQuery.toLowerCase()
-    return allVacancies.filter(v => {
+    return vacancies.filter(v => {
       const matchSearch =
         !q ||
         (v.teamName || '').toLowerCase().includes(q) ||
@@ -706,13 +513,18 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
         (v.targetFaculty || '').toLowerCase().includes(q) ||
         (v.description || '').toLowerCase().includes(q) ||
         (v.skills || []).some(s => s.toLowerCase().includes(q))
-      const matchFaculty =
-        facultyFilter === 'Semua Fakultas' || v.targetFaculty === facultyFilter
+      const matchFaculty = facultyFilter === 'Semua Fakultas' || v.targetFaculty === facultyFilter
       return matchSearch && matchFaculty
     })
-  }, [allVacancies, searchQuery, facultyFilter])
+  }, [vacancies, searchQuery, facultyFilter])
 
+  const memberIds = useMemo(() => new Set((team?.members || []).map(m => m.studentId)), [team])
+  const pendingOutgoingRecipientIds = useMemo(
+    () => new Set(outgoingInvites.filter(i => i.status === 'pending').map(i => i.recipientId)),
+    [outgoingInvites]
+  )
   const pendingRequests = incomingRequests.filter(r => r.status === 'pending')
+  const teamMembers = team?.members || []
 
   return (
     <div className="module-container">
@@ -725,29 +537,35 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
             <div className="module-badge">PORTAL TIM &amp; MATCHMAKING PKM</div>
             <h1 className="module-title">Manajemen &amp; Cari Tim PKM</h1>
             <p className="module-subtitle">
-              Satu ruang terpadu untuk mengelola susunan tim aktif, memenuhi syarat Belmawa, mencari rekan mahasiswa multidisiplin, dan menghubungi dosen pembimbing resmi.
+              Satu ruang terpadu untuk mengelola susunan tim aktif, menanggapi undangan tim, mencari rekan mahasiswa multidisiplin, dan menghubungi dosen pembimbing resmi.
             </p>
           </div>
           <div className="student-header-meta">
             <span className="student-eyebrow">Status Tim Anda</span>
-            <span className="student-name">{team.name}</span>
+            <span className="student-name">{team ? team.name : 'Belum Bergabung Tim'}</span>
             <span className="student-sub">
-              <strong>{team.members.length} / 5</strong> Anggota (Maks. 5 Mahasiswa)
+              <strong>{team ? teamMembers.length : 0} / 5</strong> Anggota (Maks. 5 Mahasiswa)
             </span>
           </div>
         </div>
       </section>
 
-      {/* Alert Notification Banner */}
+      {/* Alert Notification Banners */}
       {alertMsg && (
-        <div className="student-message-box" style={{ borderLeftColor: '#10b981', display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '1.5rem', background: '#ecfdf5', color: '#065f46' }}>
-          <CheckCircle2 size={18} />
+        <div className="student-message-box" style={{ borderLeftColor: '#10b981', display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '1.25rem', background: '#ecfdf5', color: '#065f46' }}>
+          <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
           <span>{alertMsg}</span>
+        </div>
+      )}
+      {errorMsg && (
+        <div className="student-message-box" style={{ borderLeftColor: '#dc2626', display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '1.25rem', background: '#fef2f2', color: '#991b1b' }}>
+          <AlertCircle size={18} style={{ flexShrink: 0 }} />
+          <span>{errorMsg}</span>
         </div>
       )}
 
       {/* ========================================================
-          NAVIGASI TAB UTAMA (UNIFIED TAB NAVIGATION)
+          NAVIGASI TAB UTAMA
           ======================================================== */}
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.75rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.75rem', overflowX: 'auto' }}>
         <button
@@ -758,7 +576,7 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
           <Users size={16} />
           <span>Tim Saya (Manajemen)</span>
           <span className="tab-badge" style={{ background: '#dbeafe', color: '#1d4ed8' }}>
-            {team.members.length}/5
+            {teamMembers.length}/5
           </span>
         </button>
 
@@ -796,453 +614,588 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
       </div>
 
       {/* ========================================================
-          KONTEN TAB 1: TIM SAYA (MANAJEMEN FORMASI TIM)
+          KONTEN TAB 1: TIM SAYA (MANAJEMEN ANGGOTA & UNDANGAN)
           ======================================================== */}
       {activeTab === 'tim' && (
         <>
-          {/* Card: Undangan Bergabung Masuk dari Tim Lain (jika ada) */}
+          {/* BANNER UNDANGAN MASUK DARI TIM LAIN (REAL DB) */}
           {incomingInvites.length > 0 && (
-            <section
-              className="student-panel"
-              style={{
-                marginBottom: '1.75rem',
-                borderLeft: '4px solid #0071e3',
-                background: 'linear-gradient(135deg, rgba(239, 246, 255, 0.8) 0%, rgba(255, 255, 255, 0.98) 100%)',
-                border: '1.5px solid #bfdbfe',
-                borderRadius: '20px',
-                padding: '1.5rem',
-                boxShadow: '0 8px 24px rgba(0, 113, 227, 0.08)'
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <div className="caritim-hub-icon blue" style={{ width: 42, height: 42, borderRadius: '12px' }}>
-                    <UserPlus size={22} />
-                  </div>
-                  <div>
-                    <h3 className="student-panel-title" style={{ margin: 0, color: '#1e3a8a', fontSize: '1.1rem' }}>
-                      Undangan Bergabung ke Tim Masuk
-                    </h3>
-                    <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                      Ketua tim PKM lain mengundang Anda untuk bergabung ke dalam usulan tim mereka
-                    </span>
-                  </div>
-                </div>
-                <span
-                  className="bento-scheme-pill"
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1.75rem' }}>
+              {incomingInvites.map((inv) => (
+                <div
+                  key={inv.id}
                   style={{
-                    background: '#dbeafe',
-                    color: '#1d4ed8',
-                    fontWeight: 700,
-                    fontSize: '0.78rem',
-                    padding: '0.35rem 0.85rem',
-                    borderRadius: '9999px'
+                    background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+                    border: '1.5px solid #93c5fd',
+                    borderRadius: '18px',
+                    padding: '1.25rem 1.5rem',
+                    boxShadow: '0 4px 16px rgba(0, 113, 227, 0.08)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '1rem'
                   }}
                 >
-                  {incomingInvites.length} Undangan Menunggu Konfirmasi
-                </span>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1rem' }}>
-                {incomingInvites.map(inv => (
-                  <div
-                    key={inv.id}
-                    style={{
-                      padding: '1.25rem',
-                      background: '#ffffff',
-                      borderRadius: '16px',
-                      border: '1px solid #bfdbfe',
-                      boxShadow: '0 4px 16px rgba(0, 113, 227, 0.06)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '0.75rem'
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                      <div>
-                        <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '1.02rem' }}>
-                          {inv.teamName}
-                        </div>
-                        <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
-                          Ketua Pengusul: <strong style={{ color: '#0f172a' }}>{inv.senderName}</strong> {inv.senderFaculty ? `(${inv.senderFaculty})` : ''}
-                        </div>
-                      </div>
-                      <span
-                        style={{
-                          fontSize: '0.72rem',
-                          fontWeight: 700,
-                          padding: '0.25rem 0.65rem',
-                          borderRadius: '9999px',
-                          background: '#fef3c7',
-                          color: '#b45309',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.25rem'
-                        }}
-                      >
-                        <Clock size={11} />
-                        Menunggu Konfirmasi
+                  <div style={{ flex: '1 1 320px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem' }}>
+                      <span className="bento-scheme-pill" style={{ background: '#0071e3', color: '#fff' }}>
+                        UNDANGAN TIM PKM
+                      </span>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#1e40af' }}>
+                        Skema: {inv.scheme || 'PKM-KC'}
                       </span>
                     </div>
-
-                    <div style={{ fontSize: '0.82rem', color: '#1e40af', background: '#eff6ff', padding: '0.45rem 0.75rem', borderRadius: '10px', fontWeight: 600 }}>
-                      Peran yang Ditawarkan: <strong>{inv.roleOffered}</strong> • Skema: <strong>{inv.scheme}</strong>
-                    </div>
-
+                    <h3 style={{ margin: '0 0 0.25rem', fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>
+                      {inv.teamName} mengundang Anda bergabung!
+                    </h3>
+                    <p style={{ margin: '0 0 0.4rem', fontSize: '0.84rem', color: '#334155', lineHeight: 1.45 }}>
+                      Ketua Tim: <strong>{inv.senderName}</strong> {inv.senderProdi ? `(${inv.senderProdi})` : ''} • Posisi Ditawarkan: <strong>{inv.roleOffered}</strong>
+                    </p>
                     {inv.message && (
-                      <p style={{ margin: 0, fontSize: '0.82rem', color: '#475569', lineHeight: 1.5, fontStyle: 'italic', background: '#f8fafc', padding: '0.65rem 0.85rem', borderRadius: '10px', borderLeft: '3px solid #cbd5e1' }}>
-                        "{inv.message}"
+                      <p style={{ margin: 0, fontSize: '0.8rem', color: '#475569', fontStyle: 'italic' }}>
+                        &ldquo;{inv.message}&rdquo;
                       </p>
                     )}
-
-                    <div style={{ display: 'flex', gap: '0.65rem', marginTop: '0.35rem' }}>
-                      <button
-                        type="button"
-                        className="btn-action primary"
-                        onClick={() => handleAcceptInvite(inv)}
-                        style={{ flex: 1, padding: '0.6rem 1rem', fontSize: '0.84rem', background: '#059669', gap: '0.4rem', justifyContent: 'center' }}
-                      >
-                        <Check size={15} />
-                        <span>Terima &amp; Bergabung</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-action secondary"
-                        onClick={() => handleRejectInvite(inv)}
-                        style={{ padding: '0.6rem 1rem', fontSize: '0.84rem', color: '#ef4444', gap: '0.4rem', justifyContent: 'center' }}
-                      >
-                        <X size={15} />
-                        <span>Tolak</span>
-                      </button>
-                    </div>
                   </div>
-                ))}
-              </div>
-            </section>
+
+                  <div style={{ display: 'flex', gap: '0.65rem', flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn-action primary"
+                      disabled={busyKey === `accept-inv-${inv.id}`}
+                      onClick={() => handleAcceptInvite(inv)}
+                      style={{ background: '#059669', gap: '0.35rem', padding: '0.65rem 1.25rem' }}
+                    >
+                      <Check size={15} />
+                      <span>{busyKey === `accept-inv-${inv.id}` ? 'Memproses...' : 'Terima & Gabung Tim'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-action secondary"
+                      disabled={busyKey === `reject-inv-${inv.id}`}
+                      onClick={() => handleRejectInvite(inv)}
+                      style={{ color: '#dc2626', gap: '0.35rem', padding: '0.65rem 1rem' }}
+                    >
+                      <X size={15} />
+                      <span>Tolak</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
 
-          {/* Card: Status Kelayakan Tim (Validasi Pedoman Belmawa) */}
-          <section className="student-panel" style={{ marginBottom: '1.75rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                <Shield size={20} color="#0071e3" />
-                <h3 className="student-panel-title" style={{ margin: 0 }}>
-                  Kelayakan Syarat Pedoman Belmawa 2026
-                </h3>
-              </div>
-              <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                Skema: <strong>{team.scheme}</strong>
-              </span>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.85rem' }}>
-              <div style={{ padding: '0.85rem', borderRadius: '12px', background: team.members.length >= 3 && team.members.length <= 5 ? '#f0fdf4' : '#fffbeb', border: `1px solid ${team.members.length >= 3 && team.members.length <= 5 ? '#bbf7d0' : '#fef08a'}` }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.85rem', color: team.members.length >= 3 && team.members.length <= 5 ? '#15803d' : '#a16207' }}>
-                  {team.members.length >= 3 && team.members.length <= 5 ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
-                  <span>Jumlah Anggota ({team.members.length}/5)</span>
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>
-                  {team.members.length >= 3 && team.members.length <= 5 ? 'Memenuhi syarat kuota tim (3–5 mahasiswa).' : 'Belum memenuhi. Tambahkan anggota agar genap minimal 3 orang.'}
-                </div>
-              </div>
-
-              <div style={{ padding: '0.85rem', borderRadius: '12px', background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.85rem', color: '#15803d' }}>
-                  <CheckCircle2 size={16} />
-                  <span>Komposisi Multidisiplin</span>
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>
-                  Terbuka untuk kolaborasi lintas program studi dan angkatan aktif Unila.
-                </div>
-              </div>
-
-              <div style={{ padding: '0.85rem', borderRadius: '12px', background: team.dosenPembimbing ? '#f0fdf4' : '#eff6ff', border: `1px solid ${team.dosenPembimbing ? '#bbf7d0' : '#bfdbfe'}` }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.85rem', color: team.dosenPembimbing ? '#15803d' : '#1d4ed8' }}>
-                  {team.dosenPembimbing ? <CheckCircle2 size={16} /> : <Clock size={16} />}
-                  <span>Dosen Pembimbing</span>
-                </div>
-                <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem' }}>
-                  {team.dosenPembimbing ? `${team.dosenPembimbing.name} (${team.dosenPembimbing.status})` : 'Belum ada. Cari dan undang dosen pembimbing terdaftar.'}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Grid 2 Kolom: Anggota Tim Aktif & Permintaan Masuk / Undangan */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1.75rem', alignItems: 'start' }}>
-            {/* Kolom 1: Susunan Anggota Tim */}
+          {loading ? (
             <section className="student-panel">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                  <div className="caritim-hub-icon blue" style={{ width: 36, height: 36 }}>
+              <p style={{ margin: 0, color: '#64748b', fontSize: '0.9rem' }}>Memuat data tim dari database...</p>
+            </section>
+          ) : !team ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.75rem' }}>
+              <section className="student-panel">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '1rem' }}>
+                  <div className="caritim-hub-icon blue" style={{ width: 38, height: 38 }}>
                     <Users size={18} />
                   </div>
                   <div>
-                    <h3 className="student-panel-title" style={{ margin: 0 }}>Anggota Tim Aktif</h3>
-                    <span style={{ fontSize: '0.78rem', color: '#64748b' }}>Formasi sah tercatat di sistem</span>
-                  </div>
-                </div>
-                <span className="bento-scheme-pill">
-                  {team.members.length} / 5 Anggota
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                {team.members.map((m, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '0.85rem 1rem',
-                      borderRadius: '14px',
-                      background: m.role.includes('Ketua') ? 'linear-gradient(135deg, #fffbeb 0%, #ffffff 100%)' : 'rgba(248, 250, 252, 0.75)',
-                      border: `1px solid ${m.role.includes('Ketua') ? '#fef08a' : 'rgba(226, 232, 240, 0.8)'}`
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                      <div
-                        className={`caritim-avatar ${m.role.includes('Ketua') ? 'gold' : ''}`}
-                        style={{ width: 40, height: 40, fontSize: '0.88rem' }}
-                      >
-                        {getInitials(m.name)}
-                      </div>
-                      <div>
-                        <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.92rem' }}>{m.name}</div>
-                        <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '0.15rem' }}>
-                          {m.prodi ? `${m.prodi}${m.npm ? ` • ${m.npm}` : ''}` : (m.npm ? `NPM: ${m.npm}` : 'Universitas Lampung')}
-                        </div>
-                      </div>
-                    </div>
-
-                    <span
-                      style={{
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        padding: '0.25rem 0.65rem',
-                        borderRadius: '8px',
-                        background: m.role.includes('Ketua') ? '#fef3c7' : '#eff6ff',
-                        color: m.role.includes('Ketua') ? '#b45309' : '#0071e3',
-                        border: m.role.includes('Ketua') ? '1px solid rgba(245, 158, 11, 0.25)' : '1px solid rgba(0, 113, 227, 0.2)'
-                      }}
-                    >
-                      {m.role}
+                    <h3 className="student-panel-title" style={{ margin: 0 }}>Belum Terdaftar di Tim PKM</h3>
+                    <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                      Buat tim baru sebagai ketua atau lamar lewat Bursa Lowongan.
                     </span>
                   </div>
-                ))}
-              </div>
-
-              {/* Shortcut Aksi Cepat */}
-              <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1.25rem' }}>
-                <button
-                  type="button"
-                  className="btn-action secondary"
-                  onClick={() => setActiveTab('mahasiswa')}
-                  style={{ flex: 1, justifyContent: 'center', padding: '0.75rem' }}
-                >
-                  <UserPlus size={15} style={{ marginRight: '0.4rem' }} />
-                  <span>Cari Rekan Mahasiswa</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-action secondary"
-                  onClick={() => setActiveTab('dosen')}
-                  style={{ flex: 1, justifyContent: 'center', padding: '0.75rem' }}
-                >
-                  <GraduationCap size={15} style={{ marginRight: '0.4rem' }} />
-                  <span>Cari Dosen</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-action primary"
-                  onClick={() => {
-                    setNewVac(prev => ({ ...prev, scheme: team?.scheme || prev.scheme || 'PKM-KC' }))
-                    setShowVacancyModal(true)
-                  }}
-                  style={{ padding: '0.75rem 1rem', gap: '0.35rem' }}
-                >
-                  <Plus size={15} />
-                  <span>Lowongan</span>
-                </button>
-              </div>
-            </section>
-
-            {/* Kolom 2: Permintaan Bergabung Masuk & Undangan Keluar */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
-              <section className="student-panel">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                    <div className="caritim-hub-icon gold" style={{ width: 36, height: 36 }}>
-                      <Sparkles size={18} />
-                    </div>
-                    <div>
-                      <h3 className="student-panel-title" style={{ margin: 0 }}>Permintaan Masuk</h3>
-                      <span style={{ fontSize: '0.78rem', color: '#64748b' }}>Mahasiswa melamar masuk tim Anda</span>
-                    </div>
-                  </div>
-                  <span
-                    className="bento-scheme-pill"
-                    style={{
-                      fontSize: '0.75rem',
-                      background: pendingRequests.length > 0 ? '#fef3c7' : '#f1f5f9',
-                      color: pendingRequests.length > 0 ? '#b45309' : '#64748b'
-                    }}
-                  >
-                    {pendingRequests.length} Menunggu Persetujuan
-                  </span>
                 </div>
 
-                {incomingRequests.length === 0 ? (
-                  <div className="student-empty" style={{ padding: '2rem 1rem' }}>
-                    <h4>Belum ada permintaan masuk</h4>
-                    <p>Mahasiswa yang mengajukan diri ke tim Anda akan muncul di sini untuk ditinjau.</p>
+                <form onSubmit={handleSaveTeam} style={{ display: 'grid', gap: '0.85rem' }}>
+                  <div className="student-field" style={{ margin: 0 }}>
+                    <label className="student-label">Nama Tim PKM</label>
+                    <input
+                      className="student-input"
+                      type="text"
+                      value={teamForm.name}
+                      onChange={e => setTeamForm(prev => ({ ...prev, name: e.target.value }))}
+                      placeholder="misal: Tim Smart Agri Unila"
+                      required
+                    />
                   </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                    {incomingRequests.map((req) => (
-                      <div
-                        key={req.id}
-                        style={{
-                          padding: '1rem',
-                          background: req.status === 'accepted' ? '#f0fdf4' : req.status === 'rejected' ? '#fef2f2' : 'rgba(248, 250, 252, 0.75)',
-                          border: `1px solid ${req.status === 'accepted' ? '#bbf7d0' : req.status === 'rejected' ? '#fecaca' : 'rgba(226, 232, 240, 0.8)'}`,
-                          borderRadius: '16px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.5rem'
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                          <div>
-                            <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.94rem' }}>{req.studentName}</div>
-                            <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
-                              {req.prodi} • {req.faculty} (NPM: {req.npm})
-                            </div>
-                          </div>
-                          <span
-                            style={{
-                              fontSize: '0.72rem',
-                              fontWeight: 700,
-                              padding: '0.2rem 0.6rem',
-                              borderRadius: '9999px',
-                              background: req.status === 'accepted' ? '#dcfce7' : req.status === 'rejected' ? '#fee2e2' : '#fef3c7',
-                              color: req.status === 'accepted' ? '#15803d' : req.status === 'rejected' ? '#b91c1c' : '#b45309',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.3rem'
-                            }}
-                          >
-                            {req.status === 'accepted' ? <Check size={11} /> : req.status === 'rejected' ? <X size={11} /> : <Clock size={11} />}
-                            {req.status === 'accepted' ? 'Diterima' : req.status === 'rejected' ? 'Ditolak' : 'Menunggu'}
-                          </span>
-                        </div>
-
-                        <div style={{ fontSize: '0.78rem', color: '#1e40af', background: '#eff6ff', padding: '0.35rem 0.65rem', borderRadius: '8px', fontWeight: 600 }}>
-                          Melamar Posisi: <strong>{req.appliedRole}</strong>
-                        </div>
-
-                        <p style={{ margin: 0, fontSize: '0.78rem', color: '#475569', lineHeight: 1.45, fontStyle: 'italic' }}>
-                          "{req.message}"
-                        </p>
-
-                        {req.status === 'pending' && (
-                          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem', borderTop: '0.5px solid #e2e8f0', paddingTop: '0.65rem' }}>
-                            <button
-                              type="button"
-                              className="btn-action primary"
-                              onClick={() => handleAcceptRequest(req)}
-                              style={{ flex: 1, padding: '0.5rem 0.75rem', fontSize: '0.78rem', background: '#059669', gap: '0.35rem' }}
-                            >
-                              <Check size={13} />
-                              <span>Terima ke Tim</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-action secondary"
-                              onClick={() => handleRejectRequest(req.id, req.studentName)}
-                              style={{ padding: '0.5rem 0.75rem', fontSize: '0.78rem', color: '#ef4444', gap: '0.35rem' }}
-                            >
-                              <X size={13} />
-                              <span>Tolak</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                  <div className="student-field" style={{ margin: 0 }}>
+                    <label className="student-label">Rencana Skema PKM</label>
+                    <select
+                      className="student-input"
+                      value={teamForm.schemeCode}
+                      onChange={e => setTeamForm(prev => ({ ...prev, schemeCode: e.target.value }))}
+                    >
+                      {PKM_SCHEMES.map(s => (
+                        <option key={s.code} value={s.code}>{s.label}</option>
+                      ))}
+                    </select>
                   </div>
-                )}
+                  <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+                    <button
+                      type="submit"
+                      className="btn-action primary"
+                      disabled={busyKey === 'save-team'}
+                    >
+                      <Plus size={15} />
+                      <span>{busyKey === 'save-team' ? 'Membuat Tim...' : 'Buat Tim PKM Saya'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-action secondary"
+                      onClick={() => setActiveTab('lowongan')}
+                    >
+                      <Briefcase size={15} />
+                      <span>Cari Lowongan Tim Lain</span>
+                    </button>
+                  </div>
+                </form>
               </section>
 
-              {/* Undangan Keluar (Pending Invitations) */}
               <section className="student-panel">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-                    <div className="caritim-hub-icon green" style={{ width: 36, height: 36 }}>
-                      <Send size={18} />
-                    </div>
-                    <div>
-                      <h3 className="student-panel-title" style={{ margin: 0 }}>Undangan Keluar</h3>
-                      <span style={{ fontSize: '0.78rem', color: '#64748b' }}>Undangan yang Anda kirimkan ke calon anggota</span>
-                    </div>
-                  </div>
-                  <span className="bento-scheme-pill">
-                    {team.invitations?.length || 0} Terkirim
-                  </span>
+                <h3 className="student-panel-title" style={{ marginBottom: '0.5rem' }}>Opsi Bergabung ke Tim</h3>
+                <p style={{ fontSize: '0.85rem', color: '#475569', lineHeight: 1.6, margin: '0 0 1rem' }}>
+                  Sesuai pedoman Belmawa, setiap mahasiswa hanya dapat tergabung dalam <strong>1 tim aktif</strong> pada periode PKM berjalan. Jika Anda ingin menjadi anggota kelompok, Anda dapat:
+                </p>
+                <div style={{ display: 'grid', gap: '0.65rem' }}>
+                  <button type="button" className="btn-action secondary" onClick={() => setActiveTab('lowongan')} style={{ justifyContent: 'space-between' }}>
+                    <span>Lihat Bursa Lowongan Rekrutmen ({vacancies.length} terbuka)</span>
+                    <ArrowRight size={15} />
+                  </button>
+                  <button type="button" className="btn-action secondary" onClick={() => setActiveTab('mahasiswa')} style={{ justifyContent: 'space-between' }}>
+                    <span>Lihat Direktori Mahasiswa Terdaftar ({mahasiswaList.length})</span>
+                    <ArrowRight size={15} />
+                  </button>
                 </div>
-
-                {!team.invitations || team.invitations.length === 0 ? (
-                  <div className="student-empty" style={{ padding: '1.5rem 1rem' }}>
-                    <h4>Belum ada undangan terkirim</h4>
-                    <p>Buka tab "Cari Rekan Mahasiswa" di atas untuk mencari dan mengundang anggota baru.</p>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-                    {team.invitations.map((inv) => (
-                      <div
-                        key={inv.id}
-                        style={{
-                          padding: '0.75rem 1rem',
-                          background: 'rgba(248, 250, 252, 0.75)',
-                          border: '1px solid rgba(226, 232, 240, 0.8)',
-                          borderRadius: '12px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center'
-                        }}
-                      >
-                        <div>
-                          <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.88rem' }}>{inv.name}</div>
-                          <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{inv.faculty} • {inv.role}</div>
-                        </div>
-                        <span
-                          style={{
-                            fontSize: '0.7rem',
-                            fontWeight: 700,
-                            padding: '0.2rem 0.55rem',
-                            borderRadius: '9999px',
-                            background: '#fef3c7',
-                            color: '#b45309',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.25rem'
-                          }}
-                        >
-                          <Clock size={11} />
-                          {inv.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </section>
             </div>
-          </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.75rem' }}>
+              {/* Kolom 1: Daftar Anggota Tim Aktif & Pembimbing */}
+              <section className="student-panel">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.15rem', gap: '0.75rem', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <h3 className="student-panel-title" style={{ margin: 0 }}>{team.name}</h3>
+                      <span className="bento-scheme-pill">{team.schemeCode || 'PKM-KC'}</span>
+                      {team.isLeader && (
+                        <span style={{ fontSize: '0.68rem', background: '#eff6ff', color: '#1d4ed8', padding: '0.15rem 0.5rem', borderRadius: '999px', fontWeight: 700 }}>
+                          Ketua Tim
+                        </span>
+                      )}
+                    </div>
+                    <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                      Susunan Anggota Resmi (Min 3, Maks 5 Mahasiswa)
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                    {team.isLeader && (
+                      <button
+                        type="button"
+                        className="btn-action secondary"
+                        onClick={() => setEditingTeam(!editingTeam)}
+                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.75rem' }}
+                        title="Edit nama atau skema tim"
+                      >
+                        <Edit3 size={13} />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                    <span
+                      className="bento-funded-pill"
+                      style={{
+                        fontSize: '0.74rem',
+                        background: teamMembers.length >= 3 ? '#dcfce7' : '#fef3c7',
+                        color: teamMembers.length >= 3 ? '#15803d' : '#b45309'
+                      }}
+                    >
+                      {teamMembers.length >= 3 ? 'Syarat Kuota Terpenuhi' : `Butuh ${3 - teamMembers.length} Lagi`}
+                    </span>
+                  </div>
+                </div>
+
+                {editingTeam && team.isLeader && (
+                  <form
+                    onSubmit={handleSaveTeam}
+                    style={{
+                      display: 'grid',
+                      gap: '0.7rem',
+                      padding: '0.9rem',
+                      marginBottom: '1rem',
+                      borderRadius: '12px',
+                      background: '#f8fafc',
+                      border: '1px solid #cbd5e1',
+                    }}
+                  >
+                    <div className="student-field" style={{ margin: 0 }}>
+                      <label className="student-label">Nama Tim</label>
+                      <input
+                        className="student-input"
+                        type="text"
+                        value={teamForm.name}
+                        onChange={e => setTeamForm(prev => ({ ...prev, name: e.target.value }))}
+                        required
+                      />
+                    </div>
+                    <div className="student-field" style={{ margin: 0 }}>
+                      <label className="student-label">Skema PKM</label>
+                      <select
+                        className="student-input"
+                        value={teamForm.schemeCode}
+                        onChange={e => setTeamForm(prev => ({ ...prev, schemeCode: e.target.value }))}
+                      >
+                        {PKM_SCHEMES.map(s => (
+                          <option key={s.code} value={s.code}>{s.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                      <button type="button" className="btn-action secondary" onClick={() => setEditingTeam(false)} style={{ padding: '0.4rem 0.85rem', fontSize: '0.78rem' }}>
+                        Batal
+                      </button>
+                      <button type="submit" className="btn-action primary" disabled={busyKey === 'save-team'} style={{ padding: '0.4rem 0.95rem', fontSize: '0.78rem' }}>
+                        {busyKey === 'save-team' ? 'Menyimpan...' : 'Simpan Perubahan'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginBottom: '1.25rem' }}>
+                  {teamMembers.map((m) => {
+                    const isLeaderMember = m.memberRole === 'leader' || m.studentId === team.leaderId
+                    const isSelf = m.studentId === user?.id || (user?.email && m.email === user.email)
+                    const canRemove = (team.isLeader && !isLeaderMember) || (!team.isLeader && isSelf)
+                    return (
+                      <div
+                        key={m.studentId}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.85rem',
+                          padding: '0.85rem 1rem',
+                          background: 'rgba(248, 250, 252, 0.85)',
+                          border: '1px solid rgba(226, 232, 240, 0.9)',
+                          borderRadius: '14px'
+                        }}
+                      >
+                        <div className={`caritim-avatar ${isLeaderMember ? 'gold' : 'blue'}`} style={{ width: 42, height: 42, fontSize: '0.85rem' }}>
+                          {getInitials(m.name)}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '0.92rem', color: '#0f172a' }}>{m.name}</strong>
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                fontWeight: 700,
+                                padding: '0.15rem 0.45rem',
+                                borderRadius: '6px',
+                                background: isLeaderMember ? '#fef3c7' : '#e0f2fe',
+                                color: isLeaderMember ? '#b45309' : '#0369a1'
+                              }}
+                            >
+                              {isLeaderMember ? 'Ketua Pengusul' : 'Anggota Tim'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '0.15rem' }}>
+                            {m.studyProgram} ({m.faculty}) • NPM: {m.npm || '-'}
+                          </div>
+                        </div>
+                        {canRemove && (
+                          <button
+                            type="button"
+                            className="btn-action secondary"
+                            disabled={busyKey === `remove-${m.studentId}`}
+                            onClick={() => handleRemoveMember(m)}
+                            title={isSelf ? 'Keluar dari tim' : `Keluarkan ${m.name}`}
+                            style={{ padding: '0.4rem 0.65rem', fontSize: '0.74rem', color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2' }}
+                          >
+                            {isSelf ? <LogOut size={13} /> : <Trash2 size={13} />}
+                            <span>{isSelf ? 'Keluar' : 'Hapus'}</span>
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+
+                {/* Box Dosen Pembimbing */}
+                <div
+                  style={{
+                    padding: '1rem',
+                    borderRadius: '14px',
+                    background: 'linear-gradient(135deg, rgba(239, 246, 255, 0.7), rgba(248, 250, 252, 0.9))',
+                    border: '1px solid #bfdbfe',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '0.75rem',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                    <div className="caritim-avatar" style={{ background: '#1e3a8a', color: '#fff', width: 40, height: 40 }}>
+                      <GraduationCap size={18} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#1d4ed8', textTransform: 'uppercase' }}>
+                        Dosen Pembimbing Akademik
+                      </div>
+                      {supervisor ? (
+                        <>
+                          <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>
+                            {supervisor.name}
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: '#475569' }}>
+                            {supervisor.studyProgram || supervisor.faculty} • Status: <strong>{supervisor.status}</strong>
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Belum ditetapkan</div>
+                      )}
+                    </div>
+                  </div>
+                  {!supervisor && (
+                    <button
+                      type="button"
+                      className="btn-action primary"
+                      onClick={() => setActiveTab('dosen')}
+                      style={{ padding: '0.45rem 0.9rem', fontSize: '0.78rem' }}
+                    >
+                      Cari Pembimbing
+                    </button>
+                  )}
+                </div>
+
+                {/* Tombol Aksi Tambah Anggota / Buka Lowongan */}
+                <div style={{ display: 'flex', gap: '0.65rem', marginTop: '1.25rem', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn-action secondary"
+                    onClick={() => setActiveTab('mahasiswa')}
+                    style={{ flex: 1, justifyContent: 'center', padding: '0.75rem' }}
+                  >
+                    <UserPlus size={15} style={{ marginRight: '0.4rem' }} />
+                    <span>Cari Rekan Mahasiswa</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-action secondary"
+                    onClick={() => setActiveTab('dosen')}
+                    style={{ flex: 1, justifyContent: 'center', padding: '0.75rem' }}
+                  >
+                    <GraduationCap size={15} style={{ marginRight: '0.4rem' }} />
+                    <span>Cari Dosen</span>
+                  </button>
+                  {team.isLeader && (
+                    <button
+                      type="button"
+                      className="btn-action primary"
+                      onClick={() => {
+                        setNewVac(prev => ({ ...prev, scheme: team?.schemeCode || prev.scheme || 'PKM-KC' }))
+                        setShowVacancyModal(true)
+                      }}
+                      style={{ padding: '0.75rem 1rem', gap: '0.35rem' }}
+                    >
+                      <Plus size={15} />
+                      <span>Lowongan</span>
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              {/* Kolom 2: Permintaan Bergabung Masuk & Undangan Keluar */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.75rem' }}>
+                <section className="student-panel">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                      <div className="caritim-hub-icon gold" style={{ width: 36, height: 36 }}>
+                        <Sparkles size={18} />
+                      </div>
+                      <div>
+                        <h3 className="student-panel-title" style={{ margin: 0 }}>Permintaan Masuk</h3>
+                        <span style={{ fontSize: '0.78rem', color: '#64748b' }}>Mahasiswa melamar lewat Bursa Lowongan</span>
+                      </div>
+                    </div>
+                    <span
+                      className="bento-scheme-pill"
+                      style={{
+                        fontSize: '0.75rem',
+                        background: pendingRequests.length > 0 ? '#fef3c7' : '#f1f5f9',
+                        color: pendingRequests.length > 0 ? '#b45309' : '#64748b'
+                      }}
+                    >
+                      {pendingRequests.length} Menunggu Persetujuan
+                    </span>
+                  </div>
+
+                  {incomingRequests.length === 0 ? (
+                    <div className="student-empty" style={{ padding: '2rem 1rem' }}>
+                      <h4>Belum ada permintaan masuk</h4>
+                      <p>Mahasiswa yang melamar lewat Bursa Lowongan tim Anda akan muncul di sini untuk ditinjau.</p>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+                      {incomingRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          style={{
+                            padding: '1rem',
+                            borderRadius: '14px',
+                            background: req.status === 'pending' ? '#fffbeb' : 'rgba(248, 250, 252, 0.7)',
+                            border: `1px solid ${req.status === 'pending' ? '#fcd34d' : '#e2e8f0'}`,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.6rem'
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                            <div>
+                              <strong style={{ color: '#0f172a', fontSize: '0.95rem' }}>{req.studentName}</strong>
+                              <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                                {req.prodi} ({req.faculty}) • NPM: {req.npm}
+                              </div>
+                            </div>
+                            <span
+                              style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                padding: '0.2rem 0.55rem',
+                                borderRadius: '9999px',
+                                background: req.status === 'accepted' ? '#dcfce7' : req.status === 'rejected' ? '#fee2e2' : '#fef3c7',
+                                color: req.status === 'accepted' ? '#15803d' : req.status === 'rejected' ? '#b91c1c' : '#b45309'
+                              }}
+                            >
+                              {req.status === 'accepted' ? 'Diterima' : req.status === 'rejected' ? 'Ditolak' : 'Pending'}
+                            </span>
+                          </div>
+
+                          <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#0071e3' }}>
+                            Posisi Dilamar: {req.appliedRole}
+                          </div>
+
+                          {req.message && (
+                            <p style={{ margin: 0, fontSize: '0.78rem', color: '#475569', lineHeight: 1.45, fontStyle: 'italic' }}>
+                              &ldquo;{req.message}&rdquo;
+                            </p>
+                          )}
+
+                          {req.status === 'pending' && team.isLeader && (
+                            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.35rem', borderTop: '0.5px solid #e2e8f0', paddingTop: '0.65rem' }}>
+                              <button
+                                type="button"
+                                className="btn-action primary"
+                                disabled={busyKey === `accept-req-${req.id}`}
+                                onClick={() => handleAcceptJoinRequest(req)}
+                                style={{ flex: 1, padding: '0.5rem 0.75rem', fontSize: '0.78rem', background: '#059669', gap: '0.35rem' }}
+                              >
+                                <Check size={13} />
+                                <span>{busyKey === `accept-req-${req.id}` ? 'Memproses...' : 'Terima ke Tim'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-action secondary"
+                                disabled={busyKey === `reject-req-${req.id}`}
+                                onClick={() => handleRejectJoinRequest(req)}
+                                style={{ padding: '0.5rem 0.75rem', fontSize: '0.78rem', color: '#ef4444', gap: '0.35rem' }}
+                              >
+                                <X size={13} />
+                                <span>Tolak</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Undangan Keluar */}
+                <section className="student-panel">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                      <div className="caritim-hub-icon green" style={{ width: 36, height: 36 }}>
+                        <Send size={18} />
+                      </div>
+                      <div>
+                        <h3 className="student-panel-title" style={{ margin: 0 }}>Undangan Keluar</h3>
+                        <span style={{ fontSize: '0.78rem', color: '#64748b' }}>Undangan yang tim Anda kirimkan ke calon anggota</span>
+                      </div>
+                    </div>
+                    <span className="bento-scheme-pill">
+                      {outgoingInvites.length} Terkirim
+                    </span>
+                  </div>
+
+                  {outgoingInvites.length === 0 ? (
+                    <div className="student-empty" style={{ padding: '1.5rem 1rem' }}>
+                      <h4>Belum ada undangan terkirim</h4>
+                      <p>Buka tab &ldquo;Cari Rekan Mahasiswa&rdquo; di atas untuk mengundang anggota dari database terdaftar.</p>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      {outgoingInvites.map((inv) => (
+                        <div
+                          key={inv.id}
+                          style={{
+                            padding: '0.75rem 1rem',
+                            background: 'rgba(248, 250, 252, 0.75)',
+                            border: '1px solid rgba(226, 232, 240, 0.8)',
+                            borderRadius: '12px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '0.75rem',
+                            flexWrap: 'wrap'
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.88rem' }}>{inv.recipientName}</div>
+                            <div style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                              {inv.recipientFaculty || 'Universitas Lampung'} • {inv.roleOffered}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                            <span
+                              style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                padding: '0.2rem 0.55rem',
+                                borderRadius: '9999px',
+                                background: inv.status === 'accepted' ? '#dcfce7' : inv.status === 'rejected' || inv.status === 'cancelled' ? '#fee2e2' : '#fef3c7',
+                                color: inv.status === 'accepted' ? '#15803d' : inv.status === 'rejected' || inv.status === 'cancelled' ? '#b91c1c' : '#b45309',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.25rem'
+                              }}
+                            >
+                              <Clock size={11} />
+                              {INV_STATUS_LABEL[inv.status] || inv.status}
+                            </span>
+                            {inv.status === 'pending' && team.isLeader && (
+                              <button
+                                type="button"
+                                className="btn-action secondary"
+                                disabled={busyKey === `cancel-inv-${inv.id}`}
+                                onClick={() => handleCancelOutgoingInvite(inv.id)}
+                                title="Batalkan undangan"
+                                style={{ padding: '0.25rem 0.55rem', fontSize: '0.7rem', color: '#dc2626' }}
+                              >
+                                Batalkan
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+          )}
         </>
       )}
 
       {/* ========================================================
-          KONTEN TAB 2: CARI DOSEN PEMBIMBING
+          KONTEN TAB 2: CARI DOSEN PEMBIMBING (REAL DB)
           ======================================================== */}
       {activeTab === 'dosen' && (
         <section className="student-panel" style={{ marginTop: '0.5rem' }}>
@@ -1252,7 +1205,7 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                 Direktori Dosen Pembimbing Terverifikasi
               </h3>
               <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-                Pilih dosen pembimbing yang memiliki akun aktif di PKM Center Unila sesuai bidang fokus usulan Anda.
+                Pilih dosen pembimbing aktif di PKM Center Unila sesuai bidang fokus usulan Anda.
               </p>
             </div>
             <span className="bento-scheme-pill" style={{ background: '#ecfdf5', color: '#065f46' }}>
@@ -1260,7 +1213,6 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
             </span>
           </div>
 
-          {/* Search & Filter Bar */}
           <div className="caritim-filter-row">
             <div className="caritim-search-bar" style={{ flex: '1 1 280px', maxWidth: '420px' }}>
               <Search size={16} color="#94a3b8" />
@@ -1297,84 +1249,101 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
             </div>
           </div>
 
-          {/* Grid Dosen */}
-          <div className="caritim-directory-grid">
-            {filteredDosen.map(d => (
-              <article key={d.id} className="caritim-card">
-                <div>
-                  <div className="caritim-card-head">
-                    <div className="caritim-avatar gold">
-                      {getInitials(d.name)}
-                    </div>
-                    <div className="caritim-card-meta">
-                      <h3 className="caritim-card-name" title={d.name}>{d.name}</h3>
-                      <div className="caritim-card-faculty">
-                        <GraduationCap size={14} />
-                        <span>{d.faculty} • {d.prodi}</span>
+          {filteredDosen.length === 0 ? (
+            <div className="student-empty" style={{ padding: '2.5rem 1.5rem' }}>
+              <h4>Belum ada dosen yang sesuai</h4>
+              <p>Coba ubah filter fakultas atau kata kunci pencarian Anda.</p>
+            </div>
+          ) : (
+            <div className="caritim-directory-grid">
+              {filteredDosen.map(d => {
+                const isAccepted = d.requestStatus === 'accepted'
+                const isPending = d.requestStatus === 'pending'
+                const isBusy = busyKey === `invite-dosen-${d.id}`
+                return (
+                  <article key={d.id} className="caritim-card">
+                    <div>
+                      <div className="caritim-card-head">
+                        <div className="caritim-avatar gold">
+                          {getInitials(d.name)}
+                        </div>
+                        <div className="caritim-card-meta">
+                          <h3 className="caritim-card-name" title={d.name}>{d.name}</h3>
+                          <div className="caritim-card-faculty">
+                            <GraduationCap size={14} />
+                            <span>{d.faculty} • {d.prodi}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem', flexWrap: 'wrap' }}>
+                        <span className="bento-funded-pill" style={{ fontSize: '0.7rem', padding: '0.15rem 0.55rem' }}>
+                          {d.academicPosition} • {d.activeSupervisedCount}/{d.supervisionCapacity} Bimbingan
+                        </span>
+                        <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+                          NIDN/NIP: {d.nidn}
+                        </span>
+                      </div>
+
+                      <p style={{ fontSize: '0.82rem', color: '#475569', lineHeight: 1.5, margin: '0 0 0.75rem' }}>
+                        Dosen aktif {d.prodi}, {d.faculty} Universitas Lampung. Siap mendampingi penyusunan dan validasi proposal PKM.
+                      </p>
+
+                      <div className="caritim-card-tags">
+                        {d.bidang.map(b => (
+                          <span key={b} className="caritim-tag-pill">#{b}</span>
+                        ))}
                       </div>
                     </div>
-                  </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem' }}>
-                    <span className="bento-funded-pill" style={{ fontSize: '0.7rem', padding: '0.15rem 0.55rem' }}>
-                      {d.badge}
-                    </span>
-                    <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
-                      NIDN: {d.nidn}
-                    </span>
-                  </div>
-
-                  <p style={{ fontSize: '0.82rem', color: '#475569', lineHeight: 1.5, margin: '0 0 0.75rem' }}>
-                    {d.bio}
-                  </p>
-
-                  <div className="caritim-card-tags">
-                    {d.bidang.map(b => (
-                      <span key={b} className="caritim-tag-pill">#{b}</span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="caritim-card-actions">
-                  <button
-                    type="button"
-                    className={`btn-action ${invited[d.id] ? 'success' : 'primary'}`}
-                    onClick={() => handleInviteFromDirectory(d.id, d.name, 'Dosen Pembimbing')}
-                    style={{ flex: 1 }}
-                  >
-                    {invited[d.id] ? (
-                      <>
-                        <Check size={14} />
-                        <span>Undangan Terkirim</span>
-                      </>
-                    ) : (
-                      <>
-                        <GraduationCap size={14} />
-                        <span>Undang Pembimbing</span>
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      localStorage.setItem('pkm_target_chat_contact', d.email || d.id)
-                      window.location.hash = '#mahasiswa/pesan'
-                    }}
-                    className="btn-action secondary"
-                    title={`Kirim pesan langsung ke ${d.name}`}
-                    style={{ padding: '0.65rem 0.85rem', cursor: 'pointer' }}
-                  >
-                    <MessageSquare size={14} />
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+                    <div className="caritim-card-actions">
+                      <button
+                        type="button"
+                        className={`btn-action ${isAccepted || isPending ? 'success' : 'primary'}`}
+                        disabled={isAccepted || isPending || isBusy}
+                        onClick={() => handleRequestDosen(d)}
+                        style={{ flex: 1 }}
+                      >
+                        {isAccepted ? (
+                          <>
+                            <Check size={14} />
+                            <span>Pembimbing Aktif</span>
+                          </>
+                        ) : isPending ? (
+                          <>
+                            <Clock size={14} />
+                            <span>Menunggu Persetujuan</span>
+                          </>
+                        ) : (
+                          <>
+                            <GraduationCap size={14} />
+                            <span>{isBusy ? 'Mengirim...' : 'Undang Pembimbing'}</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          localStorage.setItem('pkm_target_chat_contact', d.email || d.id)
+                          window.location.hash = '#mahasiswa/pesan'
+                        }}
+                        className="btn-action secondary"
+                        title={`Kirim pesan langsung ke ${d.name}`}
+                        style={{ padding: '0.65rem 0.85rem', cursor: 'pointer' }}
+                      >
+                        <MessageSquare size={14} />
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </section>
       )}
 
       {/* ========================================================
-          KONTEN TAB 3: CARI REKAN MAHASISWA
+          KONTEN TAB 3: CARI REKAN MAHASISWA (REAL DB)
           ======================================================== */}
       {activeTab === 'mahasiswa' && (
         <section className="student-panel" style={{ marginTop: '0.5rem' }}>
@@ -1384,7 +1353,7 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                 Direktori Mahasiswa Siap Kolaborasi
               </h3>
               <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-                Temukan rekan mahasiswa dari berbagai fakultas untuk melengkapi kompetensi teknis, analisis bisnis, maupun riset laboratorium tim Anda.
+                Temukan rekan mahasiswa terdaftar dari berbagai fakultas untuk melengkapi tim PKM Anda.
               </p>
             </div>
             <span className="bento-scheme-pill" style={{ background: '#eff6ff', color: '#1d4ed8' }}>
@@ -1392,7 +1361,6 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
             </span>
           </div>
 
-          {/* Search & Faculty Filters */}
           <div className="caritim-filter-row">
             <div className="caritim-search-bar" style={{ flex: '1 1 280px', maxWidth: '420px' }}>
               <Search size={16} color="#94a3b8" />
@@ -1401,7 +1369,7 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                 className="caritim-search-input"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama mahasiswa, minat keahlian, atau prodi..."
+                placeholder="Cari nama mahasiswa, NPM, minat keahlian, atau prodi..."
               />
               {searchQuery && (
                 <button
@@ -1429,85 +1397,101 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
             </div>
           </div>
 
-          {/* Grid Mahasiswa */}
-          <div className="caritim-directory-grid">
-            {filteredMahasiswa.map(m => (
-              <article key={m.id} className="caritim-card">
-                <div>
-                  <div className="caritim-card-head">
-                    <div className="caritim-avatar blue">
-                      {getInitials(m.name)}
-                    </div>
-                    <div className="caritim-card-meta">
-                      <h3 className="caritim-card-name" title={m.name}>{m.name}</h3>
-                      <div className="caritim-card-faculty">
-                        <Users size={14} />
-                        <span>{m.faculty} • {m.prodi}</span>
+          {filteredMahasiswa.length === 0 ? (
+            <div className="student-empty" style={{ padding: '2.5rem 1.5rem' }}>
+              <h4>Belum ada mahasiswa yang sesuai</h4>
+              <p>Coba ubah filter fakultas atau kata kunci pencarian Anda.</p>
+            </div>
+          ) : (
+            <div className="caritim-directory-grid">
+              {filteredMahasiswa.map(m => {
+                const alreadyMember = memberIds.has(m.id)
+                const alreadyInvited = pendingOutgoingRecipientIds.has(m.id)
+                const isBusy = busyKey === `invite-stu-${m.id}`
+                return (
+                  <article key={m.id} className="caritim-card">
+                    <div>
+                      <div className="caritim-card-head">
+                        <div className="caritim-avatar blue">
+                          {getInitials(m.name)}
+                        </div>
+                        <div className="caritim-card-meta">
+                          <h3 className="caritim-card-name" title={m.name}>{m.name}</h3>
+                          <div className="caritim-card-faculty">
+                            <Users size={14} />
+                            <span>{m.faculty} • {m.prodi}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem' }}>
+                        <span className="bento-scheme-pill">
+                          Minat: {m.skema}
+                        </span>
+                        <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+                          NPM: {m.npm}
+                        </span>
+                      </div>
+
+                      <p style={{ fontSize: '0.82rem', color: '#475569', lineHeight: 1.5, margin: '0 0 0.75rem' }}>
+                        {m.bio}
+                      </p>
+
+                      <div className="caritim-card-tags">
+                        {m.skills.map(s => (
+                          <span key={s} className="caritim-tag-pill">#{s}</span>
+                        ))}
                       </div>
                     </div>
-                  </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.65rem' }}>
-                    <span className="bento-scheme-pill">
-                      Minat: {m.skema}
-                    </span>
-                    <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
-                      NPM: {m.npm}
-                    </span>
-                  </div>
-
-                  <p style={{ fontSize: '0.82rem', color: '#475569', lineHeight: 1.5, margin: '0 0 0.75rem' }}>
-                    {m.bio}
-                  </p>
-
-                  <div className="caritim-card-tags">
-                    {m.skills.map(s => (
-                      <span key={s} className="caritim-tag-pill">#{s}</span>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="caritim-card-actions">
-                  <button
-                    type="button"
-                    className={`btn-action ${invited[m.id] ? 'success' : 'primary'}`}
-                    onClick={() => handleInviteFromDirectory(m.id, m.name, 'Mahasiswa Anggota', m)}
-                    style={{ flex: 1 }}
-                  >
-                    {invited[m.id] ? (
-                      <>
-                        <Check size={14} />
-                        <span>Undangan Terkirim</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus size={14} />
-                        <span>Undang ke Tim</span>
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      // Email dipetakan ke UUID akun oleh halaman Pesan
-                      localStorage.setItem('pkm_target_chat_contact', m.email || m.id)
-                      window.location.hash = '#mahasiswa/pesan'
-                    }}
-                    className="btn-action secondary"
-                    title={`Kirim pesan langsung ke ${m.name}`}
-                    style={{ padding: '0.65rem 0.85rem', cursor: 'pointer' }}
-                  >
-                    <MessageSquare size={14} />
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+                    <div className="caritim-card-actions">
+                      <button
+                        type="button"
+                        className={`btn-action ${alreadyMember || alreadyInvited ? 'success' : 'primary'}`}
+                        disabled={alreadyMember || alreadyInvited || isBusy}
+                        onClick={() => handleInviteStudent(m)}
+                        style={{ flex: 1 }}
+                      >
+                        {alreadyMember ? (
+                          <>
+                            <UserCheck size={14} />
+                            <span>Sudah Anggota Tim</span>
+                          </>
+                        ) : alreadyInvited ? (
+                          <>
+                            <Check size={14} />
+                            <span>Undangan Terkirim</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus size={14} />
+                            <span>{isBusy ? 'Mengirim...' : 'Undang ke Tim'}</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          localStorage.setItem('pkm_target_chat_contact', m.email || m.id)
+                          window.location.hash = '#mahasiswa/pesan'
+                        }}
+                        className="btn-action secondary"
+                        title={`Kirim pesan langsung ke ${m.name}`}
+                        style={{ padding: '0.65rem 0.85rem', cursor: 'pointer' }}
+                      >
+                        <MessageSquare size={14} />
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </section>
       )}
 
       {/* ========================================================
-          KONTEN TAB 4: BURSA LOWONGAN REKRUTMEN
+          KONTEN TAB 4: BURSA LOWONGAN REKRUTMEN (REAL DB)
           ======================================================== */}
       {activeTab === 'lowongan' && (
         <section className="student-panel" style={{ marginTop: '0.5rem' }}>
@@ -1520,21 +1504,22 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                 Bergabunglah dengan tim yang sedang membutuhkan kompetensi spesifik Anda, atau publikasikan lowongan untuk tim Anda.
               </p>
             </div>
-            <button
-              type="button"
-              className="btn-action primary"
-              onClick={() => {
-                setNewVac(prev => ({ ...prev, scheme: team?.scheme || prev.scheme || 'PKM-KC' }))
-                setShowVacancyModal(true)
-              }}
-              style={{ gap: '0.4rem' }}
-            >
-              <Plus size={15} />
-              <span>Buka Lowongan Baru</span>
-            </button>
+            {(!team || team.isLeader) && (
+              <button
+                type="button"
+                className="btn-action primary"
+                onClick={() => {
+                  setNewVac(prev => ({ ...prev, scheme: team?.schemeCode || prev.scheme || 'PKM-KC' }))
+                  setShowVacancyModal(true)
+                }}
+                style={{ gap: '0.4rem' }}
+              >
+                <Plus size={15} />
+                <span>Buka Lowongan Baru</span>
+              </button>
+            )}
           </div>
 
-          {/* Search bar */}
           <div className="caritim-search-bar" style={{ marginBottom: '1.25rem', maxWidth: '440px' }}>
             <Search size={16} color="#94a3b8" />
             <input
@@ -1556,18 +1541,20 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
             )}
           </div>
 
-          {/* Grid Lowongan */}
           {filteredVacancies.length === 0 ? (
             <div className="student-empty" style={{ padding: '2.5rem 1.5rem' }}>
-              <h4>Belum ada lowongan yang sesuai</h4>
-              <p>Ubah kata kunci pencarian Anda atau klik &ldquo;Buka Lowongan Baru&rdquo; untuk memasang rekrutmen tim.</p>
+              <h4>Belum ada lowongan rekrutmen terbuka</h4>
+              <p>
+                {(!team || team.isLeader)
+                  ? 'Klik "Buka Lowongan Baru" untuk mempublikasikan kebutuhan anggota tim Anda ke seluruh mahasiswa Unila.'
+                  : 'Belum ada tim yang membuka lowongan rekrutmen saat ini.'}
+              </p>
             </div>
           ) : (
             <div className="caritim-directory-grid">
               {filteredVacancies.map(vac => {
-                const isOwnVacancy =
-                  vac.teamId === (team?.id || `team-${userKey}`) ||
-                  (user?.email && vac.leaderEmail && vac.leaderEmail === user.email)
+                const isOwnVacancy = Boolean(vac.isOwnVacancy)
+                const isBusy = busyKey === `del-vac-${vac.id}` || busyKey === `apply-vac-${vac.id}`
                 return (
                   <article key={vac.id} className="caritim-card" style={{ borderLeft: isOwnVacancy ? '4px solid #0071e3' : '4px solid #f59e0b' }}>
                     <div>
@@ -1584,6 +1571,7 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                           <h3 className="caritim-card-name" style={{ marginTop: '0.35rem' }}>{vac.roleName}</h3>
                           <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
                             Tim: <strong style={{ color: '#0f172a' }}>{vac.teamName}</strong>
+                            {vac.leaderName ? ` • Ketua: ${vac.leaderName}` : ''}
                           </div>
                         </div>
                         <span style={{ fontSize: '0.72rem', background: '#fef3c7', color: '#b45309', padding: '0.2rem 0.55rem', borderRadius: '6px', fontWeight: 700, flexShrink: 0 }}>
@@ -1611,21 +1599,22 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                         <button
                           type="button"
                           className="btn-action secondary"
+                          disabled={isBusy}
                           onClick={() => handleDeleteVacancy(vac.id)}
                           style={{ width: '100%', justifyContent: 'center', color: '#dc2626', borderColor: '#fecaca', background: '#fef2f2' }}
                         >
                           <Trash2 size={14} />
-                          <span>Tutup Lowongan</span>
+                          <span>{isBusy ? 'Menutup...' : 'Tutup Lowongan'}</span>
                         </button>
                       ) : (
                         <button
                           type="button"
-                          className={`btn-action ${sentRequests[vac.id] ? 'secondary' : 'primary'}`}
-                          disabled={sentRequests[vac.id]}
-                          onClick={() => handleApplyToVacancy(vac.id, vac.teamName, vac.roleName, vac)}
+                          className={`btn-action ${vac.hasApplied ? 'secondary' : 'primary'}`}
+                          disabled={vac.hasApplied || isBusy}
+                          onClick={() => handleApplyToVacancy(vac)}
                           style={{ width: '100%', justifyContent: 'center' }}
                         >
-                          {sentRequests[vac.id] ? (
+                          {vac.hasApplied ? (
                             <>
                               <Check size={14} />
                               <span>Lamaran Terkirim</span>
@@ -1633,7 +1622,7 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                           ) : (
                             <>
                               <Send size={14} />
-                              <span>Ajukan Diri Bergabung</span>
+                              <span>{isBusy ? 'Mengirim...' : 'Ajukan Diri Bergabung'}</span>
                             </>
                           )}
                         </button>
@@ -1685,7 +1674,7 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                     Pasang Lowongan Rekrutmen Tim Baru
                   </h3>
                   <p style={{ margin: '0.15rem 0 0', fontSize: '0.78rem', color: '#64748b' }}>
-                    Tim: <strong style={{ color: '#0f172a' }}>{team?.name || `Tim PKM ${user?.name || 'Mahasiswa'}`}</strong>
+                    Tim: <strong style={{ color: '#0f172a' }}>{team?.name || `Tim ${user?.name || 'Mahasiswa'}`}</strong>
                   </p>
                 </div>
               </div>
@@ -1720,16 +1709,9 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                   value={newVac.scheme}
                   onChange={e => setNewVac({ ...newVac, scheme: e.target.value })}
                 >
-                  <option value="PKM-RE">PKM-RE (Riset Eksakta)</option>
-                  <option value="PKM-RSH">PKM-RSH (Riset Sosial Humaniora)</option>
-                  <option value="PKM-K">PKM-K (Kewirausahaan)</option>
-                  <option value="PKM-PM">PKM-PM (Pengabdian Masyarakat)</option>
-                  <option value="PKM-PI">PKM-PI (Penerapan Iptek)</option>
-                  <option value="PKM-KC">PKM-KC (Karsa Cipta)</option>
-                  <option value="PKM-KI">PKM-KI (Karya Inovatif)</option>
-                  <option value="PKM-VGK">PKM-VGK (Video Gagasan Konstruktif)</option>
-                  <option value="PKM-GFT">PKM-GFT (Gagasan Futuristik Tertulis)</option>
-                  <option value="PKM-AI">PKM-AI (Artikel Ilmiah)</option>
+                  {PKM_SCHEMES.map(s => (
+                    <option key={s.code} value={s.code}>{s.label}</option>
+                  ))}
                 </select>
               </div>
 
@@ -1740,14 +1722,9 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                   value={newVac.targetFaculty}
                   onChange={e => setNewVac({ ...newVac, targetFaculty: e.target.value })}
                 >
-                  <option value="Fakultas Teknik">Fakultas Teknik</option>
-                  <option value="FMIPA">FMIPA</option>
-                  <option value="FKIP">FKIP</option>
-                  <option value="Fakultas Pertanian">Fakultas Pertanian</option>
-                  <option value="FEB">Fakultas Ekonomi &amp; Bisnis</option>
-                  <option value="Fakultas Hukum">Fakultas Hukum</option>
-                  <option value="Fakultas Kedokteran">Fakultas Kedokteran</option>
-                  <option value="FISIP">FISIP</option>
+                  {FACULTIES.filter(f => f !== 'Semua Fakultas').map(fac => (
+                    <option key={fac} value={fac}>{fac}</option>
+                  ))}
                   <option value="Semua Fakultas">Semua Fakultas</option>
                 </select>
               </div>
@@ -1811,9 +1788,10 @@ export function TeamManagement({ user, initialTab = 'tim' }) {
                 <button
                   type="submit"
                   className="btn-action primary"
+                  disabled={busyKey === 'create-vacancy'}
                 >
                   <Plus size={15} />
-                  <span>Publikasikan Lowongan Sekarang</span>
+                  <span>{busyKey === 'create-vacancy' ? 'Mempublikasikan...' : 'Publikasikan Lowongan Sekarang'}</span>
                 </button>
               </div>
             </form>

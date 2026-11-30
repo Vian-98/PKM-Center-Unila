@@ -160,7 +160,18 @@ func main() {
 	studentGroup.POST("/logbook", student.CreateLogbook)
 	studentGroup.GET("/invitations", student.GetTeamInvitations)
 	studentGroup.POST("/invitations", student.SendTeamInvitation)
+	studentGroup.DELETE("/invitations/:id", student.CancelTeamInvitation)
 	studentGroup.POST("/invitations/:id/respond", student.RespondTeamInvitation)
+	studentGroup.GET("/team", student.GetTeamManagement)
+	studentGroup.POST("/team", student.EnsureOrUpdateTeam)
+	studentGroup.PUT("/team", student.EnsureOrUpdateTeam)
+	studentGroup.DELETE("/team/members/:studentId", student.RemoveTeamMember)
+	studentGroup.GET("/vacancies", student.ListVacancies)
+	studentGroup.POST("/vacancies", student.CreateVacancy)
+	studentGroup.DELETE("/vacancies/:id", student.DeleteVacancy)
+	studentGroup.POST("/vacancies/:id/apply", student.ApplyToVacancy)
+	studentGroup.POST("/join-requests/:id/respond", student.RespondJoinRequest)
+	studentGroup.POST("/supervisor-requests", student.RequestSupervisor)
 
 	// --- Modul Admin ---
 	admin := api.Group("/admin", middleware.RequireAuth(secret, "admin"))

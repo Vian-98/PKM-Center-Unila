@@ -8,10 +8,9 @@ import { AIFormatDetector } from '../components/AIFormatDetector'
 import { loadStore, saveStore } from '../lib/dosenReviewerData'
 import { GlowCard } from '../components/ui/spotlight-card'
 import {
-  authFetch, getNotifications, markNotificationsRead,
+  authFetch, getNotifications, markNotificationsRead, getTeamInvitations,
   statusLabel, statusTone, formatDateID, formatDateTimeID,
 } from '../lib/studentApi'
-import { getIncomingInvitationsForUser } from '../lib/teamInvitationData'
 
 const EMPTY = {
   student: {}, team: null, proposal: null, supervisor: null, reviewers: [],
@@ -118,16 +117,12 @@ export function MahasiswaDashboard({ user }) {
   const userKey = user?.email ? user.email.toLowerCase().replace(/[^a-z0-9]/g, '_') : (user?.id || 'guest')
   const [activeTab, setActiveTab] = useState('ringkasan')
   const [data, setData] = useState(() => loadStore(`pkm_mhs_dashboard_${userKey}`, EMPTY))
-  const [incomingInvites, setIncomingInvites] = useState(() => getIncomingInvitationsForUser(user))
+  const [incomingInvites, setIncomingInvites] = useState([])
   const [showAiAuditModal, setShowAiAuditModal] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   // Memicu render ulang setelah pilihan rencana PKM disimpan.
   const [, setIntentVersion] = useState(0)
-
-  useEffect(() => {
-    setIncomingInvites(getIncomingInvitationsForUser(user))
-  }, [userKey, user])
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -136,18 +131,33 @@ export function MahasiswaDashboard({ user }) {
   useEffect(() => {
     let alive = true
     setData(loadStore(`pkm_mhs_dashboard_${userKey}`, EMPTY))
+    setIncomingInvites([])
     setLoading(true)
 
     async function load() {
       try {
-        const result = await authFetch('/student/dashboard')
+        const [dashRes, invRes] = await Promise.allSettled([
+          authFetch('/student/dashboard'),
+          getTeamInvitations(),
+        ])
         if (!alive) return
-        if (result?.data) {
-          const merged = { ...EMPTY, ...result.data, stats: { ...EMPTY.stats, ...(result.data.stats || {}) } }
+        if (dashRes.status === 'fulfilled' && dashRes.value?.data) {
+          const merged = {
+            ...EMPTY,
+            ...dashRes.value.data,
+            stats: { ...EMPTY.stats, ...(dashRes.value.data.stats || {}) },
+          }
           setData(merged)
           saveStore(`pkm_mhs_dashboard_${userKey}`, merged)
+          setError('')
+        } else if (dashRes.status === 'rejected') {
+          setError(dashRes.reason?.message || 'Gagal memuat dashboard mahasiswa')
         }
-        setError('')
+        if (invRes.status === 'fulfilled' && invRes.value?.data?.incoming) {
+          setIncomingInvites(
+            invRes.value.data.incoming.filter(inv => inv.status === 'pending')
+          )
+        }
       } catch (err) {
         if (alive) setError(err.message)
       } finally {
@@ -165,16 +175,7 @@ export function MahasiswaDashboard({ user }) {
     studyProgram: user.studyProgram || user.department || 'S1'
   } : {})
 
-  const localTeam = !data.team ? loadStore(`pkm_mhs_team_${userKey}`, null) : null
-  const team = data.team || (localTeam ? {
-    name: localTeam.name,
-    members: (localTeam.members || []).map((m, idx) => ({
-      studentId: `mem-${idx}`,
-      name: m.name,
-      studentNumber: m.npm,
-      memberRole: m.role?.includes('Ketua') ? 'leader' : 'member'
-    }))
-  } : null)
+  const team = data.team || null
 
   const proposal = data.proposal
   const supervisor = data.supervisor
@@ -358,12 +359,12 @@ export function MahasiswaDashboard({ user }) {
           </div>
           <div className="metric-card-body">
             <div className="metric-card-val">
-              {stats.teamMemberCount || 1}
+              {team ? (stats.teamMemberCount || team.members?.length || 1) : 0}
               <span className="metric-card-subval">Mahasiswa</span>
             </div>
-            <div className="metric-card-hint" title={team?.name || 'Tim PKM Unila'}>
+            <div className="metric-card-hint" title={team?.name || 'Belum bergabung tim'}>
               <span className="metric-status-dot green" />
-              <span className="truncate">{team?.name || 'Tim PKM Unila'}</span>
+              <span className="truncate">{team?.name || 'Belum bergabung tim'}</span>
             </div>
           </div>
           <a href="#mahasiswa/tim" className="metric-card-link">

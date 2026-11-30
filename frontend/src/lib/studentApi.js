@@ -122,10 +122,75 @@ export async function sendTeamInvitation(payload) {
   })
 }
 
+export async function cancelTeamInvitation(id) {
+  return authFetch(`/student/invitations/${id}`, {
+    method: 'DELETE'
+  })
+}
+
 export async function respondTeamInvitation(id, action) {
   return authFetch(`/student/invitations/${id}/respond`, {
     method: 'POST',
     body: JSON.stringify({ action })
+  })
+}
+
+export async function getTeamManagement() {
+  return authFetch('/student/team')
+}
+
+export async function saveTeamInfo(payload) {
+  return authFetch('/student/team', {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  })
+}
+
+export async function removeTeamMember(studentId) {
+  return authFetch(`/student/team/members/${studentId}`, {
+    method: 'DELETE'
+  })
+}
+
+export async function getTeamVacancies() {
+  return authFetch('/student/vacancies')
+}
+
+export async function createTeamVacancy(payload) {
+  return authFetch('/student/vacancies', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  })
+}
+
+export async function deleteTeamVacancy(id) {
+  return authFetch(`/student/vacancies/${id}`, {
+    method: 'DELETE'
+  })
+}
+
+export async function applyToTeamVacancy(id, message = '') {
+  return authFetch(`/student/vacancies/${id}/apply`, {
+    method: 'POST',
+    body: JSON.stringify({ message })
+  })
+}
+
+export async function respondTeamJoinRequest(id, action) {
+  return authFetch(`/student/join-requests/${id}/respond`, {
+    method: 'POST',
+    body: JSON.stringify({ action })
+  })
+}
+
+export async function getSupervisors() {
+  return authFetch('/student/supervisors')
+}
+
+export async function requestSupervisor(payload) {
+  return authFetch('/student/supervisor-requests', {
+    method: 'POST',
+    body: JSON.stringify(payload)
   })
 }
 
