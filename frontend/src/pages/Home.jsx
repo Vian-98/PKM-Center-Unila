@@ -176,12 +176,12 @@ function PhotoHighlights() {
         {photos.map((item, i) => (
           <figure className={`ref-photo ${i === 0 ? 'big' : ''}`} key={item.id ?? i}>
             <img
-              src={optimizeImageUrl(item.mediaUrl, i === 0 ? 520 : 380)}
-              srcSet={buildImageSrcSet(item.mediaUrl, i === 0 ? [360, 520] : [280, 380])}
-              sizes={i === 0 ? '(max-width: 680px) 345px, 520px' : '(max-width: 680px) 280px, 260px'}
+              src={optimizeImageUrl(item.mediaUrl, i === 0 ? 520 : 320)}
+              srcSet={buildImageSrcSet(item.mediaUrl, i === 0 ? [340, 520] : [220, 340])}
+              sizes={i === 0 ? '(max-width: 680px) 175px, 520px' : '(max-width: 680px) 175px, 260px'}
               alt={item.title || 'Dokumentasi kegiatan PKM'}
-              width={i === 0 ? 520 : 380}
-              height={i === 0 ? 390 : 285}
+              width={i === 0 ? 520 : 340}
+              height={i === 0 ? 390 : 255}
               loading="lazy"
               decoding="async"
               onError={hideBrokenImage}
@@ -208,13 +208,13 @@ function NewsPreview() {
             <div className={`news-cover c${i % 3}`}>
               {item.thumbnailUrl && (
                 <img
-                  src={optimizeImageUrl(item.thumbnailUrl, 380)}
-                  srcSet={buildImageSrcSet(item.thumbnailUrl, [320, 380, 480])}
+                  src={optimizeImageUrl(item.thumbnailUrl, 360)}
+                  srcSet={buildImageSrcSet(item.thumbnailUrl, [280, 360])}
                   sizes="(max-width: 680px) 345px, 360px"
                   alt=""
                   aria-hidden="true"
-                  width={380}
-                  height={253}
+                  width={360}
+                  height={240}
                   loading="lazy"
                   decoding="async"
                   onError={hideBrokenImage}

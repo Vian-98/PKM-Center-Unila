@@ -231,7 +231,101 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <header class="site-header topnav apple-topnav">
+        <a href="#beranda" class="brand brand-lockup brand-lockup--navbar" aria-label="PKM Center Universitas Lampung">
+          <span class="brand-lockup__logos" aria-hidden="true">
+            <span class="brand-mark brand-mark--unila brand-lockup__unila">
+              <picture>
+                <source type="image/webp" srcset="/brand/unila-mark-128.webp?v=2 128w, /brand/unila-mark-256.webp?v=2 256w" sizes="40px" />
+                <img src="/brand/unila-mark-128.png?v=2" alt="" width="40" height="40" loading="eager" decoding="async" draggable="false" />
+              </picture>
+            </span>
+            <span class="brand-mark brand-mark--pkm brand-lockup__pkm">
+              <picture>
+                <source type="image/webp" srcset="/brand/pkm-mark-128.webp?v=2 128w, /brand/pkm-mark-256.webp?v=2 256w, /brand/pkm-mark-384.webp?v=2 384w, /brand/pkm-mark-512.webp?v=2 512w" sizes="40px" />
+                <img src="/brand/pkm-mark-128.png?v=2" alt="" width="40" height="40" loading="eager" decoding="async" draggable="false" />
+              </picture>
+            </span>
+          </span>
+          <span class="brand-lockup__text">
+            <span class="brand-lockup__name">PKM CENTER</span> <span class="brand-lockup__sub">UNIVERSITAS LAMPUNG</span>
+          </span>
+        </a>
+        <nav class="topnav-links" aria-label="Navigasi utama">
+          <a href="#beranda" class="topnav-link active" aria-current="page">Beranda</a>
+          <a href="#tentang" class="topnav-link">Tentang PKM</a>
+          <a href="#timeline" class="topnav-link">Timeline</a>
+          <a href="#pkmate" class="topnav-link">PKMATE (AI)</a>
+          <a href="#berita" class="topnav-link">Berita</a>
+          <a href="#pedoman" class="topnav-link">Panduan</a>
+          <a href="#galeri" class="topnav-link">Galeri</a>
+          <a href="#kontak" class="topnav-link">Kontak</a>
+        </nav>
+        <div class="topnav-actions">
+          <button class="btn-masuk" type="button">Masuk <b>&rarr;</b></button>
+        </div>
+      </header>
+      <main class="ref-page">
+        <div class="ref-hero-screen" id="beranda">
+          <section class="ref-hero">
+            <div class="ref-hero-copy">
+              <h1>
+                <span class="hero-title-main">PKM - CENTER</span>
+                <span class="hl-blue underline-gold hero-title-uni">UNIVERSITAS LAMPUNG</span>
+              </h1>
+              <p class="ref-sub">Portal resmi <strong>PKM Center Unila</strong> (PKM Center Lampung) untuk mewujudkan gagasan kreatif mahasiswa Universitas Lampung, membangun tim multidisiplin, dan meraih prestasi PIMNAS lewat ekosistem PKM terintegrasi berbasis AI.</p>
+              <div class="ref-cta">
+                <a class="btn-primary" href="#mahasiswa/ajukan-proposal">Mulai ajukan proposal <b>&rarr;</b></a>
+                <a class="link-more" href="#tentang">Pelajari PKM <b>&rsaquo;</b></a>
+              </div>
+              <div class="ref-social">
+                <div class="avatars" aria-hidden="true"><span>AR</span><span>DN</span><span>RS</span><span class="more">&bull;</span></div>
+                <p><b>1.248 mahasiswa</b><br />telah bergabung tahun ini</p>
+              </div>
+            </div>
+            <div class="ref-hero-art">
+              <div class="hero-brand" role="img" aria-label="Lambang PKM Center Universitas Lampung">
+                <div class="hero-brand__stage">
+                  <span class="hero-brand__glow" aria-hidden="true"></span>
+                  <span class="hero-brand__conic" aria-hidden="true"></span>
+                  <span class="hero-brand__orbit hero-brand__orbit--outer" aria-hidden="true"><span class="hero-brand__satellite hero-brand__satellite--gold"></span></span>
+                  <span class="hero-brand__orbit hero-brand__orbit--inner" aria-hidden="true"><span class="hero-brand__satellite hero-brand__satellite--sky"></span></span>
+                  <svg class="hero-brand__arc" viewBox="0 0 160 160" aria-hidden="true" focusable="false"><circle cx="80" cy="80" r="70" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" /></svg>
+                  <span class="hero-brand__mark">
+                    <span class="hero-brand__sheen" aria-hidden="true"></span>
+                    <span class="brand-mark brand-mark--pkm">
+                      <picture>
+                        <source type="image/webp" srcset="/brand/pkm-mark-128.webp?v=2 128w, /brand/pkm-mark-256.webp?v=2 256w, /brand/pkm-mark-384.webp?v=2 384w, /brand/pkm-mark-512.webp?v=2 512w" sizes="(max-width: 680px) 104px, 160px" />
+                        <img src="/brand/pkm-mark-128.png?v=2" alt="" width="256" height="256" loading="eager" decoding="async" draggable="false" />
+                      </picture>
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="ref-stats" aria-label="Statistik PKM">
+            <div class="ref-stat"><strong>321</strong><span>Proposal terdata (2026)</span></div>
+            <div class="ref-stat"><strong>168</strong><span>Dosen pembimbing</span></div>
+            <div class="ref-stat"><strong>23</strong><span>Reviewer internal</span></div>
+            <div class="ref-stat"><strong>8</strong><span>Fakultas berpartisipasi</span></div>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script>
+      (function () {
+        var p = location.pathname.replace(/\/+$/, '') || '/';
+        var h = location.hash;
+        var u = '';
+        try { u = localStorage.getItem('pkm_auth_user') || ''; } catch (e) {}
+        if (p !== '/' || (h && h !== '#beranda' && h !== '#tentang' && h !== '#timeline') || u) {
+          var r = document.getElementById('root');
+          if (r) r.innerHTML = '';
+        }
+      })();
+    </script>
     <noscript>
       <main style="font-family: system-ui, sans-serif; max-width: 860px; margin: 2rem auto; padding: 1.5rem; line-height: 1.6; color: #0f172a;">
         <h1>PKM Center Unila — Pusat Kreativitas Mahasiswa Universitas Lampung</h1>

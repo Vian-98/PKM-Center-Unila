@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 
 export const api = import.meta.env.VITE_API_URL || '/api'
 
-const unsplash = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=480&q=60&fm=webp`
-const unsplashBig = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=560&q=60&fm=webp`
+const unsplash = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=440&q=55&fm=webp`
+const unsplashBig = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=520&q=55&fm=webp`
 
 export const fallbackNews = [
   { id: 1, category: 'Pengumuman', date: '24 September 2026', title: 'Pendaftaran pendampingan proposal PKM segera dibuka', description: 'Siapkan ide terbaikmu dan ikuti sesi pendampingan awal bersama PKM Center.', thumbnailUrl: unsplash('1528605248644-14dd04022da1'), color: 'gold', body: 'PKM Center Universitas Lampung membuka kembali pendaftaran sesi pendampingan awal bagi mahasiswa yang ingin menyusun proposal Program Kreativitas Mahasiswa (PKM). Sesi ini terbuka untuk seluruh fakultas dan jenjang, tanpa perlu membawa draft final.\n\nPendampingan dipandu oleh fasilitator yang berpengalaman dalam pengelolaan PKM, mulai dari pemilihan skema, perumusan masalah, hingga strategi penyusunan luaran. Mahasiswa yang baru pertama kali mengenal PKM juga dipersilakan hadir untuk bertanya dan melihat contoh proposal yang pernah didanai.\n\nPendaftaran dilakukan melalui formulir daring yang akan diumumkan di halaman berita ini. Tempat terbatas sehingga peserta diprioritaskan berdasarkan urutan pendaftaran. Pantau kanal resmi PKM Center Unila untuk jadwal dan tata cara selengkapnya.' },
@@ -58,7 +58,7 @@ export function splitBody(body) {
   return (body || '').split(/\n{2,}/).map((part) => part.trim()).filter(Boolean)
 }
 
-export function optimizeImageUrl(url, width = 480, quality = 60) {
+export function optimizeImageUrl(url, width = 440, quality = 55) {
   if (!url || typeof url !== 'string') return url
   if (!url.includes('images.unsplash.com')) return url
   try {
@@ -74,7 +74,7 @@ export function optimizeImageUrl(url, width = 480, quality = 60) {
   }
 }
 
-export function buildImageSrcSet(url, widths = [320, 440, 560], quality = 60) {
+export function buildImageSrcSet(url, widths = [260, 360, 480], quality = 55) {
   if (!url || typeof url !== 'string' || !url.includes('images.unsplash.com')) return undefined
   return widths.map((w) => `${optimizeImageUrl(url, w, quality)} ${w}w`).join(', ')
 }

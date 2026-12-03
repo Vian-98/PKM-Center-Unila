@@ -30,7 +30,7 @@ export function BrandMark({
   const source = MARK_SOURCES[kind] || MARK_SOURCES.pkm
   const widths = source.widths
   const srcSet = widths
-    .map((width) => `/brand/${source.base}-${width}.webp ${width}w`)
+    .map((width) => `/brand/${source.base}-${width}.webp?v=2 ${width}w`)
     .join(', ')
 
   return (
@@ -38,7 +38,7 @@ export function BrandMark({
       <picture>
         <source type="image/webp" srcSet={srcSet} sizes={sizes || `${size}px`} />
         <img
-          src={`/brand/${source.base}-${widths[0]}.png`}
+          src={`/brand/${source.base}-${widths[0]}.png?v=2`}
           alt={decorative ? '' : alt || source.alt}
           width={size}
           height={size}
