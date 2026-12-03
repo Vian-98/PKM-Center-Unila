@@ -176,12 +176,12 @@ function PhotoHighlights() {
         {photos.map((item, i) => (
           <figure className={`ref-photo ${i === 0 ? 'big' : ''}`} key={item.id ?? i}>
             <img
-              src={optimizeImageUrl(item.mediaUrl, i === 0 ? 520 : 320)}
-              srcSet={buildImageSrcSet(item.mediaUrl, i === 0 ? [340, 520] : [220, 340])}
+              src={optimizeImageUrl(item.mediaUrl, i === 0 ? 520 : 280, 50)}
+              srcSet={buildImageSrcSet(item.mediaUrl, i === 0 ? [340, 520] : [200, 280], 50)}
               sizes={i === 0 ? '(max-width: 680px) 175px, 520px' : '(max-width: 680px) 175px, 260px'}
               alt={item.title || 'Dokumentasi kegiatan PKM'}
-              width={i === 0 ? 520 : 340}
-              height={i === 0 ? 390 : 255}
+              width={i === 0 ? 520 : 280}
+              height={i === 0 ? 390 : 210}
               loading="lazy"
               decoding="async"
               onError={hideBrokenImage}
