@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 
 export const api = import.meta.env.VITE_API_URL || '/api'
 
-const unsplash = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=640&q=72&fm=webp`
-const unsplashBig = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=800&q=72&fm=webp`
+const unsplash = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=480&q=60&fm=webp`
+const unsplashBig = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=560&q=60&fm=webp`
 
 export const fallbackNews = [
   { id: 1, category: 'Pengumuman', date: '24 September 2026', title: 'Pendaftaran pendampingan proposal PKM segera dibuka', description: 'Siapkan ide terbaikmu dan ikuti sesi pendampingan awal bersama PKM Center.', thumbnailUrl: unsplash('1528605248644-14dd04022da1'), color: 'gold', body: 'PKM Center Universitas Lampung membuka kembali pendaftaran sesi pendampingan awal bagi mahasiswa yang ingin menyusun proposal Program Kreativitas Mahasiswa (PKM). Sesi ini terbuka untuk seluruh fakultas dan jenjang, tanpa perlu membawa draft final.\n\nPendampingan dipandu oleh fasilitator yang berpengalaman dalam pengelolaan PKM, mulai dari pemilihan skema, perumusan masalah, hingga strategi penyusunan luaran. Mahasiswa yang baru pertama kali mengenal PKM juga dipersilakan hadir untuk bertanya dan melihat contoh proposal yang pernah didanai.\n\nPendaftaran dilakukan melalui formulir daring yang akan diumumkan di halaman berita ini. Tempat terbatas sehingga peserta diprioritaskan berdasarkan urutan pendaftaran. Pantau kanal resmi PKM Center Unila untuk jadwal dan tata cara selengkapnya.' },
@@ -41,7 +41,7 @@ export function useContent(type, fallback) {
     fetch(`${api}/content?type=${type}`)
       .then((response) => (response.ok ? response.json() : null))
       .then((result) => { if (alive && result?.data?.length) setItems(result.data) })
-      .catch(() => {})
+      .catch(() => { })
     return () => { alive = false }
   }, [type])
   return items
@@ -58,7 +58,7 @@ export function splitBody(body) {
   return (body || '').split(/\n{2,}/).map((part) => part.trim()).filter(Boolean)
 }
 
-export function optimizeImageUrl(url, width = 640, quality = 72) {
+export function optimizeImageUrl(url, width = 480, quality = 60) {
   if (!url || typeof url !== 'string') return url
   if (!url.includes('images.unsplash.com')) return url
   try {
@@ -74,9 +74,9 @@ export function optimizeImageUrl(url, width = 640, quality = 72) {
   }
 }
 
-export function buildImageSrcSet(url, widths = [400, 640, 800]) {
+export function buildImageSrcSet(url, widths = [320, 440, 560], quality = 60) {
   if (!url || typeof url !== 'string' || !url.includes('images.unsplash.com')) return undefined
-  return widths.map((w) => `${optimizeImageUrl(url, w)} ${w}w`).join(', ')
+  return widths.map((w) => `${optimizeImageUrl(url, w, quality)} ${w}w`).join(', ')
 }
 
 export function hideBrokenImage(event) { event.currentTarget.style.display = 'none' }
@@ -345,7 +345,7 @@ export function useApi(path, fallback) {
     fetch(`${api}${path}`)
       .then((response) => (response.ok ? response.json() : null))
       .then((result) => { if (alive && result?.data) setItems(result.data) })
-      .catch(() => {})
+      .catch(() => { })
     return () => { alive = false }
   }, [path])
   return items
@@ -410,4 +410,4 @@ export const schemeNames = {
   'PKM-AI': 'Artikel Ilmiah',
   'PKM-RE': 'Riset Eksakta',
   'PKM-RSH': 'Riset Sosial Humaniora',
-}
+}

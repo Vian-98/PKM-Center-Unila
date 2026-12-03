@@ -22,8 +22,30 @@ const noStoreHeaders = {
   },
 }
 
+const inlineEntryCss = {
+  name: 'inline-entry-css',
+  apply: 'build',
+  enforce: 'post',
+  generateBundle(_options, bundle) {
+    const htmlAsset = bundle['index.html']
+    if (!htmlAsset || typeof htmlAsset.source !== 'string') return
+
+    const match = htmlAsset.source.match(
+      /<link\b(?=[^>]*\brel=["']stylesheet["'])(?=[^>]*\bhref=["']([^"']*index-[^"']+\.css)["'])[^>]*>\s*/i
+    )
+    if (!match) return
+
+    const cssFileKey = match[1].replace(/^\//, '')
+    const cssAsset = bundle[cssFileKey]
+    if (!cssAsset || typeof cssAsset.source !== 'string') return
+
+    htmlAsset.source = htmlAsset.source.replace(match[0], `<style>${cssAsset.source}</style>\n    `)
+    delete bundle[cssFileKey]
+  },
+}
+
 export default defineConfig({
-  plugins: [react(), noStoreHeaders],
+  plugins: [react(), noStoreHeaders, inlineEntryCss],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -35,11 +57,12 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) {
+          if (
+            id.includes('node_modules/react-dom/') ||
+            id.includes('node_modules/react/') ||
+            id.includes('node_modules/scheduler/')
+          ) {
             return 'vendor-react'
-          }
-          if (id.includes('node_modules/lucide-react')) {
-            return 'vendor-icons'
           }
           if (id.includes('node_modules/framer-motion')) {
             return 'vendor-motion'

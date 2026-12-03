@@ -68,7 +68,7 @@ export function HeroBrandLogo({ compact = false }) {
 
         <span className="hero-brand__mark">
           <span className="hero-brand__sheen" aria-hidden="true" />
-          <BrandMark kind="pkm" size={256} loading="eager" />
+          <BrandMark kind="pkm" size={256} sizes="(max-width: 680px) 180px, 240px" loading="eager" />
         </span>
       </div>
     </div>

@@ -3,7 +3,7 @@ import React from 'react'
 const MARK_SOURCES = {
   pkm: {
     base: 'pkm-mark',
-    widths: [128, 256, 512],
+    widths: [128, 256, 384, 512],
     alt: 'Logo PKM Center Universitas Lampung',
   },
   unila: {

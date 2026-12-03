@@ -5,8 +5,20 @@ import { IDEA_SELECTION_ENABLED } from './lib/features'
 import { AppleMobileDock } from './components/AppleMobileDock'
 import { BrandLockup } from './components/brand/BrandLockup'
 
+let portalStylesPromise = null
+const ensurePortalStyles = () => {
+  if (!portalStylesPromise) {
+    portalStylesPromise = import('./portalStyles')
+  }
+  return portalStylesPromise
+}
+
 const lazyNamed = (loader, exportName) =>
-  lazy(() => loader().then((mod) => ({ default: mod[exportName] })))
+  lazy(() =>
+    Promise.all([loader(), ensurePortalStyles()]).then(([mod]) => ({
+      default: mod[exportName],
+    }))
+  )
 
 const NewsIndex = lazyNamed(() => import('./pages/News'), 'NewsIndex')
 const NewsDetail = lazyNamed(() => import('./pages/News'), 'NewsDetail')
@@ -40,9 +52,7 @@ import {
   recordAuthActivity,
   checkAuthInactivity,
 } from './lib/authSession'
-import './styles.css'
-import './ref.css'
-import './modules.css'
+import './landing.css'
 import './brand-tokens.css'
 import './components/brand/brand.css'
 import './components/brand/illustrations.css'
