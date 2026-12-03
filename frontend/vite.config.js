@@ -44,8 +44,8 @@ const inlineEntryCss = {
   },
 }
 
-export default defineConfig({
-  plugins: [react(), noStoreHeaders, inlineEntryCss],
+export default defineConfig(({ isSsrBuild }) => ({
+  plugins: [react(), noStoreHeaders, !isSsrBuild && inlineEntryCss].filter(Boolean),
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -54,22 +54,24 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (
-            id.includes('node_modules/react-dom/') ||
-            id.includes('node_modules/react/') ||
-            id.includes('node_modules/scheduler/')
-          ) {
-            return 'vendor-react'
-          }
-          if (id.includes('node_modules/framer-motion')) {
-            return 'vendor-motion'
-          }
+    rollupOptions: isSsrBuild
+      ? undefined
+      : {
+          output: {
+            manualChunks(id) {
+              if (
+                id.includes('node_modules/react-dom/') ||
+                id.includes('node_modules/react/') ||
+                id.includes('node_modules/scheduler/')
+              ) {
+                return 'vendor-react'
+              }
+              if (id.includes('node_modules/framer-motion')) {
+                return 'vendor-motion'
+              }
+            },
+          },
         },
-      },
-    },
   },
   server: {
     host: '0.0.0.0',
@@ -90,4 +92,4 @@ export default defineConfig({
       interval: 300,
     },
   },
-})
+}))

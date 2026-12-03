@@ -2,6 +2,7 @@
 .env
 frontend/node_modules/
 frontend/dist/
+frontend/dist-ssr/
 backend/uploads/
 
 # 9Router local data & backups (contains OAuth tokens / secrets)

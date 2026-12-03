@@ -118,7 +118,7 @@ export function AppleMobileDock({ active, user, onLogin, onLogout, onSwitchRole,
       <nav className="apple-mobile-dock" aria-label="Navigasi Bawah">
         <div className="dock-pill-container">
           {items.map(item => {
-            const currentHash = window.location.hash || '#beranda'
+            const currentHash = typeof window !== 'undefined' ? (window.location.hash || '#beranda') : '#beranda'
             const isSelected = currentHash === `#${item.id}` || currentHash.startsWith(`#${item.id}/`)
             if (item.onClick) {
               return (

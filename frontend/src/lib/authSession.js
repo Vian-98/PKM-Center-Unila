@@ -3,10 +3,12 @@
 // dan localStorage (jika user mencentang 'Ingat Saya').
 
 export function getAuthToken() {
+  if (typeof window === 'undefined') return ''
   return sessionStorage.getItem('pkm_token') || localStorage.getItem('pkm_token') || ''
 }
 
 export function getAuthUser() {
+  if (typeof window === 'undefined') return null
   // 1. Cek sessionStorage terlebih dahulu (sesi aktif tanpa "Ingat Saya")
   let raw = sessionStorage.getItem('pkm_user')
 
@@ -81,6 +83,7 @@ export function recordAuthActivity() {
 }
 
 export function checkAuthInactivity(maxMinutes = 30) {
+  if (typeof window === 'undefined') return false
   const raw = sessionStorage.getItem('pkm_last_activity') || localStorage.getItem('pkm_last_activity')
   if (!raw) return false
   const lastTime = parseInt(raw, 10)

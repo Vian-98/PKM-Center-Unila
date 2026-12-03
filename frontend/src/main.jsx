@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, hydrateRoot } from 'react-dom/client'
 import { Home } from './pages/Home'
 import { IDEA_SELECTION_ENABLED } from './lib/features'
 import { AppleMobileDock } from './components/AppleMobileDock'
@@ -58,22 +58,24 @@ import './components/brand/brand.css'
 import './components/brand/illustrations.css'
 
 // Bersihkan seluruh riwayat chat & pesan di semua akun (Mahasiswa, Dosen, Reviewer, Admin)
-try {
-  const PURGE_KEY = 'pkm_chat_purge_2026_v5_clean'
-  if (localStorage.getItem(PURGE_KEY) !== 'done') {
-    localStorage.setItem(PURGE_KEY, 'done')
-    localStorage.setItem('pkm_master_direct_messages', '[]')
-    localStorage.setItem('pkm_proposal_feedback', '[]')
-    localStorage.removeItem('pkm_custom_contacts')
-    localStorage.removeItem('pkm_target_chat_contact')
-    Object.keys(localStorage).forEach(k => {
-      if (k.startsWith('pkmate_chat_history_') || k.startsWith('pkm_master_direct_messages')) {
-        localStorage.removeItem(k)
-      }
-    })
+if (typeof window !== 'undefined') {
+  try {
+    const PURGE_KEY = 'pkm_chat_purge_2026_v5_clean'
+    if (localStorage.getItem(PURGE_KEY) !== 'done') {
+      localStorage.setItem(PURGE_KEY, 'done')
+      localStorage.setItem('pkm_master_direct_messages', '[]')
+      localStorage.setItem('pkm_proposal_feedback', '[]')
+      localStorage.removeItem('pkm_custom_contacts')
+      localStorage.removeItem('pkm_target_chat_contact')
+      Object.keys(localStorage).forEach(k => {
+        if (k.startsWith('pkmate_chat_history_') || k.startsWith('pkm_master_direct_messages')) {
+          localStorage.removeItem(k)
+        }
+      })
+    }
+  } catch (e) {
+    console.warn('Gagal membersihkan cache chat:', e)
   }
-} catch (e) {
-  console.warn('Gagal membersihkan cache chat:', e)
 }
 
 // Navigasi Publik untuk Pengunjung yang Belum Login
@@ -1182,7 +1184,7 @@ function SiteFooter() {
   )
 }
 
-function App() {
+export function App() {
   const [hash, setHash] = useState(() => getInitialRouteHash())
   const [modal, setModal] = useState(false)
   const [user, setUser] = useState(() => {
@@ -1544,8 +1546,16 @@ function App() {
   )
 }
 
-const container = document.getElementById('root')
-if (!container._reactRoot) {
-  container._reactRoot = createRoot(container)
+if (typeof document !== 'undefined') {
+  const container = document.getElementById('root')
+  if (container) {
+    if (container.dataset.prerendered === 'true' && container.firstElementChild) {
+      container._reactRoot = hydrateRoot(container, <App />)
+    } else {
+      if (!container._reactRoot) {
+        container._reactRoot = createRoot(container)
+      }
+      container._reactRoot.render(<App />)
+    }
+  }
 }
-container._reactRoot.render(<App />)
