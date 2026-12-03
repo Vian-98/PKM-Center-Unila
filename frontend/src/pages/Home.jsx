@@ -1,7 +1,18 @@
 import { useEffect } from 'react'
 import { GlowCard } from '../components/GlowCard'
 import { HeroBrandLogo } from '../components/brand/HeroBrandLogo'
-import { useContent, fallbackNews, fallbackGallery, useTimeline, useApi, usePedoman, formatDate, hideBrokenImage } from '../lib/content'
+import {
+  useContent,
+  fallbackNews,
+  fallbackGallery,
+  useTimeline,
+  useApi,
+  usePedoman,
+  formatDate,
+  hideBrokenImage,
+  optimizeImageUrl,
+  buildImageSrcSet,
+} from '../lib/content'
 
 function HeroSection({ onMulaiAjukan }) {
   return (
@@ -164,7 +175,17 @@ function PhotoHighlights() {
       <div className="ref-photos-grid">
         {photos.map((item, i) => (
           <figure className={`ref-photo ${i === 0 ? 'big' : ''}`} key={item.id ?? i}>
-            <img src={item.mediaUrl} alt={item.title || 'Dokumentasi kegiatan PKM'} loading="lazy" onError={hideBrokenImage} />
+            <img
+              src={optimizeImageUrl(item.mediaUrl, i === 0 ? 720 : 480)}
+              srcSet={buildImageSrcSet(item.mediaUrl, i === 0 ? [480, 720, 960] : [360, 480, 720])}
+              sizes={i === 0 ? '(max-width: 680px) 92vw, 540px' : '(max-width: 680px) 92vw, 280px'}
+              alt={item.title || 'Dokumentasi kegiatan PKM'}
+              width={i === 0 ? 720 : 480}
+              height={i === 0 ? 540 : 320}
+              loading="lazy"
+              decoding="async"
+              onError={hideBrokenImage}
+            />
             <figcaption>{item.title}</figcaption>
           </figure>
         ))}
@@ -185,7 +206,20 @@ function NewsPreview() {
         {items.map((item, i) => (
           <a className="news-card-new" href={`#berita/${item.id}`} key={item.id}>
             <div className={`news-cover c${i % 3}`}>
-              {item.thumbnailUrl && <img src={item.thumbnailUrl} alt="" aria-hidden="true" onError={hideBrokenImage} />}
+              {item.thumbnailUrl && (
+                <img
+                  src={optimizeImageUrl(item.thumbnailUrl, 480)}
+                  srcSet={buildImageSrcSet(item.thumbnailUrl, [360, 480, 720])}
+                  sizes="(max-width: 680px) 92vw, 360px"
+                  alt=""
+                  aria-hidden="true"
+                  width={480}
+                  height={270}
+                  loading="lazy"
+                  decoding="async"
+                  onError={hideBrokenImage}
+                />
+              )}
               <span>{NEWS_COVER[i % 3]}</span>
             </div>
             <div className="news-body">

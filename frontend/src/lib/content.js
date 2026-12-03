@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 
 export const api = import.meta.env.VITE_API_URL || '/api'
 
-const unsplash = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=1200&q=70`
-const unsplashBig = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=1400&q=75`
+const unsplash = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=640&q=72&fm=webp`
+const unsplashBig = (id) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=800&q=72&fm=webp`
 
 export const fallbackNews = [
   { id: 1, category: 'Pengumuman', date: '24 September 2026', title: 'Pendaftaran pendampingan proposal PKM segera dibuka', description: 'Siapkan ide terbaikmu dan ikuti sesi pendampingan awal bersama PKM Center.', thumbnailUrl: unsplash('1528605248644-14dd04022da1'), color: 'gold', body: 'PKM Center Universitas Lampung membuka kembali pendaftaran sesi pendampingan awal bagi mahasiswa yang ingin menyusun proposal Program Kreativitas Mahasiswa (PKM). Sesi ini terbuka untuk seluruh fakultas dan jenjang, tanpa perlu membawa draft final.\n\nPendampingan dipandu oleh fasilitator yang berpengalaman dalam pengelolaan PKM, mulai dari pemilihan skema, perumusan masalah, hingga strategi penyusunan luaran. Mahasiswa yang baru pertama kali mengenal PKM juga dipersilakan hadir untuk bertanya dan melihat contoh proposal yang pernah didanai.\n\nPendaftaran dilakukan melalui formulir daring yang akan diumumkan di halaman berita ini. Tempat terbatas sehingga peserta diprioritaskan berdasarkan urutan pendaftaran. Pantau kanal resmi PKM Center Unila untuk jadwal dan tata cara selengkapnya.' },
@@ -56,6 +56,27 @@ export function formatDate(item) {
 
 export function splitBody(body) {
   return (body || '').split(/\n{2,}/).map((part) => part.trim()).filter(Boolean)
+}
+
+export function optimizeImageUrl(url, width = 640, quality = 72) {
+  if (!url || typeof url !== 'string') return url
+  if (!url.includes('images.unsplash.com')) return url
+  try {
+    const parsed = new URL(url)
+    parsed.searchParams.set('auto', 'format')
+    parsed.searchParams.set('fit', 'crop')
+    parsed.searchParams.set('fm', 'webp')
+    parsed.searchParams.set('w', String(width))
+    parsed.searchParams.set('q', String(quality))
+    return parsed.toString()
+  } catch {
+    return url
+  }
+}
+
+export function buildImageSrcSet(url, widths = [400, 640, 800]) {
+  if (!url || typeof url !== 'string' || !url.includes('images.unsplash.com')) return undefined
+  return widths.map((w) => `${optimizeImageUrl(url, w)} ${w}w`).join(', ')
 }
 
 export function hideBrokenImage(event) { event.currentTarget.style.display = 'none' }

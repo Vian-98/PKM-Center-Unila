@@ -1,29 +1,33 @@
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { NewsIndex, NewsDetail } from './pages/News'
-import { Gallery } from './pages/Gallery'
 import { Home } from './pages/Home'
-import { PedomanIndex } from './pages/Pedoman'
-import { PortofolioIndex } from './pages/Portofolio'
-import { KontakPage } from './pages/Kontak'
-import { AdminPanel } from './pages/AdminPanel'
-import { AdminAkunDashboard } from './pages/AdminAkunDashboard'
-import { DosenDashboard } from './pages/DosenDashboard'
-import { ReviewerDashboard } from './pages/ReviewerDashboard'
-import { PesanFeedback } from './pages/PesanFeedback'
-import { MahasiswaDashboard } from './pages/MahasiswaDashboard'
-import { AjukanProposal } from './pages/AjukanProposal'
-import { AjukanIde } from './pages/AjukanIde'
 import { IDEA_SELECTION_ENABLED } from './lib/features'
-import { LogbookPKM } from './pages/LogbookPKM'
-import { CekStatusUsulan } from './pages/CekStatusUsulan'
-import { IdeaLab } from './pages/IdeaLab'
-import { CariTim } from './pages/CariTim'
-import { TeamManagement } from './pages/TeamManagement'
 import { AppleMobileDock } from './components/AppleMobileDock'
-import { DesktopSidebarLayout } from './components/DesktopSidebarLayout'
 import { BrandLockup } from './components/brand/BrandLockup'
-import { ProfilePage } from './pages/ProfilePage'
+
+const lazyNamed = (loader, exportName) =>
+  lazy(() => loader().then((mod) => ({ default: mod[exportName] })))
+
+const NewsIndex = lazyNamed(() => import('./pages/News'), 'NewsIndex')
+const NewsDetail = lazyNamed(() => import('./pages/News'), 'NewsDetail')
+const Gallery = lazyNamed(() => import('./pages/Gallery'), 'Gallery')
+const PedomanIndex = lazyNamed(() => import('./pages/Pedoman'), 'PedomanIndex')
+const PortofolioIndex = lazyNamed(() => import('./pages/Portofolio'), 'PortofolioIndex')
+const KontakPage = lazyNamed(() => import('./pages/Kontak'), 'KontakPage')
+const AdminPanel = lazyNamed(() => import('./pages/AdminPanel'), 'AdminPanel')
+const AdminAkunDashboard = lazyNamed(() => import('./pages/AdminAkunDashboard'), 'AdminAkunDashboard')
+const DosenDashboard = lazyNamed(() => import('./pages/DosenDashboard'), 'DosenDashboard')
+const ReviewerDashboard = lazyNamed(() => import('./pages/ReviewerDashboard'), 'ReviewerDashboard')
+const PesanFeedback = lazyNamed(() => import('./pages/PesanFeedback'), 'PesanFeedback')
+const MahasiswaDashboard = lazyNamed(() => import('./pages/MahasiswaDashboard'), 'MahasiswaDashboard')
+const AjukanProposal = lazyNamed(() => import('./pages/AjukanProposal'), 'AjukanProposal')
+const AjukanIde = lazyNamed(() => import('./pages/AjukanIde'), 'AjukanIde')
+const LogbookPKM = lazyNamed(() => import('./pages/LogbookPKM'), 'LogbookPKM')
+const CekStatusUsulan = lazyNamed(() => import('./pages/CekStatusUsulan'), 'CekStatusUsulan')
+const IdeaLab = lazyNamed(() => import('./pages/IdeaLab'), 'IdeaLab')
+const TeamManagement = lazyNamed(() => import('./pages/TeamManagement'), 'TeamManagement')
+const DesktopSidebarLayout = lazyNamed(() => import('./components/DesktopSidebarLayout'), 'DesktopSidebarLayout')
+const ProfilePage = lazyNamed(() => import('./pages/ProfilePage'), 'ProfilePage')
 import { api } from './lib/content'
 import { applyRouteSeo, getInitialRouteHash } from './lib/seo'
 import {
@@ -1502,7 +1506,15 @@ function App() {
         />
       )}
 
-      {pageContent}
+      <Suspense
+        fallback={
+          <div style={{ padding: '4rem 1.5rem', textAlign: 'center', color: '#64748b', fontWeight: 500 }}>
+            Memuat halaman...
+          </div>
+        }
+      >
+        {pageContent}
+      </Suspense>
 
       {/* Footer hanya tampil di Beranda / Portal Utama, tidak tampil di dashboard atau modul sistem internal */}
       {!isDashboardRoute && ['beranda', 'tentang', 'timeline'].includes(raw) && <SiteFooter />}

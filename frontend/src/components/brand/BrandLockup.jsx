@@ -27,12 +27,22 @@ export function BrandLockup({
       aria-label="PKM Center Universitas Lampung"
     >
       <span className="brand-lockup__logos" aria-hidden="true">
-        {showUnila && <BrandMark kind="unila" className="brand-lockup__unila" />}
-        <BrandMark kind="pkm" className="brand-lockup__pkm" />
+        {showUnila && (
+          <BrandMark
+            kind="unila"
+            size={variant === 'navbar' || variant === 'footer' ? 40 : 48}
+            className="brand-lockup__unila"
+          />
+        )}
+        <BrandMark
+          kind="pkm"
+          size={variant === 'navbar' || variant === 'footer' ? 40 : 48}
+          className="brand-lockup__pkm"
+        />
       </span>
       {showText && (
         <span className="brand-lockup__text">
-          <span className="brand-lockup__name">PKM CENTER</span>
+          <span className="brand-lockup__name">PKM CENTER</span>{' '}
           <span className="brand-lockup__sub">UNIVERSITAS LAMPUNG</span>
         </span>
       )}

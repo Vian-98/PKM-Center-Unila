@@ -197,10 +197,10 @@ body {
 .ref-social { display: flex; gap: .9rem; align-items: center; margin-top: 1.5rem; }
 .avatars { display: flex; }
 .avatars span { width: 2.2rem; height: 2.2rem; border-radius: 50%; background: #123b66; color: #fff; font-size: .65rem; font-weight: 700; display: grid; place-items: center; border: 2px solid #fff; margin-left: -.5rem; box-shadow: 0 2px 6px rgba(0,0,0,.1); }
-.avatars span:first-child { margin-left: 0; background: #2f8fd0; }
-.avatars span:nth-child(2) { background: #c8930a; }
-.avatars span.more { background: #e6eef5; color: #627d98; }
-.ref-social p { font-size: .82rem; color: #627d98; line-height: 1.35; margin: 0; }
+.avatars span:first-child { margin-left: 0; background: #175b91; color: #fff; }
+.avatars span:nth-child(2) { background: #ffd700; color: #0f172a; }
+.avatars span.more { background: #e6eef5; color: #475569; }
+.ref-social p { font-size: .82rem; color: #475569; line-height: 1.35; margin: 0; }
 .ref-social b { color: #102a43; }
 
 /* Hero Art (Hero Brand Logo) */

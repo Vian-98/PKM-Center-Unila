@@ -80,16 +80,15 @@ services:
   frontend:
     build:
       context: ./frontend
-      target: development
+      target: ${FRONTEND_TARGET:-production}
+      args:
+        VITE_API_URL: /api
     restart: unless-stopped
     environment:
-      # Gunakan path relatif agar request browser lewat reverse proxy (nginx) /
-      # proxy Vite, bukan mengarah ke localhost mesin pengguna.
+      # Gunakan path relatif agar request browser lewat reverse proxy (nginx),
+      # bukan mengarah ke localhost mesin pengguna.
       VITE_API_URL: /api
       VITE_PROXY_TARGET: http://backend:8080
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
     depends_on:
       - backend
     ports:
