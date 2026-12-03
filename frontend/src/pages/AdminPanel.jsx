@@ -542,75 +542,200 @@ function AIGatewayView() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const token = getAuthToken()
+  const [errorMsg, setErrorMsg] = useState('')
 
-  const fetchStatus = () => {
+  // State riwayat terpaginasi
+  const [historyItems, setHistoryItems] = useState([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyMeta, setHistoryMeta] = useState({ total: 0, page: 1, totalPages: 1, limit: 15, models: [] })
+  const [searchInput, setSearchInput] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [modelFilter, setModelFilter] = useState('all')
+  const [requesterFilter, setRequesterFilter] = useState('all')
+  const [selectedItem, setSelectedItem] = useState(null)
+  const [deletingId, setDeletingId] = useState('')
+  const [copiedField, setCopiedField] = useState('')
+
+  const fetchOverview = async () => {
+    const token = getAuthToken()
     setRefreshing(true)
-    fetch(`${api}/admin/ai/overview`, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-      .then(res => res.json())
-      .then(res => {
-        setData(res)
-        setLoading(false)
-        setRefreshing(false)
+    setErrorMsg('')
+    try {
+      const res = await fetch(`${api}/admin/ai/overview`, {
+        headers: { Authorization: `Bearer ${token}` },
       })
-      .catch(() => {
-        fetch(`${api}/ai/status`)
-          .then(r => r.json())
-          .then(res => {
-            setData({
-              gatewayStatus: res.gatewayStatus,
-              gatewayCode: res.gatewayCode,
-              gatewayUrl: res.gatewayUrl,
-              activeModel: res.activeModel,
-              totalAnalyses: 0,
-              recentAnalyses: []
-            })
-            setLoading(false)
-            setRefreshing(false)
-          })
-          .catch(() => {
-            setData({ gatewayStatus: 'offline', gatewayCode: 503 })
-            setLoading(false)
-            setRefreshing(false)
-          })
+      if (res.status === 401) {
+        localStorage.clear()
+        window.location.reload()
+        return
+      }
+      const json = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(json?.message || 'Gagal memuat status AI Gateway.')
+      }
+      setData(json)
+    } catch (err) {
+      setErrorMsg(err?.message || 'Tidak dapat memuat statistik admin AI Gateway.')
+      try {
+        const statusRes = await fetch(`${api}/ai/status`)
+        const statusJson = await statusRes.json()
+        setData({
+          gatewayStatus: statusJson.gatewayStatus,
+          gatewayCode: statusJson.gatewayCode,
+          gatewayUrl: statusJson.gatewayUrl,
+          activeModel: statusJson.activeModel,
+          availableModels: [],
+          modelBreakdown: [],
+          totalAnalyses: 0,
+          recentAnalyses: [],
+        })
+      } catch {
+        setData({ gatewayStatus: 'offline', gatewayCode: 503, totalAnalyses: 0, recentAnalyses: [] })
+      }
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }
+
+  const fetchHistory = async (targetPage = 1, q = searchQuery, model = modelFilter, requester = requesterFilter) => {
+    const token = getAuthToken()
+    setHistoryLoading(true)
+    try {
+      const params = new URLSearchParams({
+        page: String(targetPage),
+        limit: '15',
       })
+      if (q.trim()) params.set('q', q.trim())
+      if (model && model !== 'all') params.set('model', model)
+      if (requester && requester !== 'all') params.set('requester', requester)
+
+      const res = await fetch(`${api}/admin/ai/history?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (res.status === 401) {
+        localStorage.clear()
+        window.location.reload()
+        return
+      }
+      const json = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(json?.message || 'Gagal memuat riwayat AI.')
+      }
+      setHistoryItems(json?.data || [])
+      setHistoryMeta({
+        total: json?.total ?? 0,
+        page: json?.page ?? targetPage,
+        totalPages: json?.totalPages ?? 1,
+        limit: json?.limit ?? 15,
+        models: json?.models || [],
+      })
+    } catch (err) {
+      setErrorMsg((prev) => prev || err?.message || 'Gagal memuat daftar riwayat AI.')
+    } finally {
+      setHistoryLoading(false)
+    }
   }
 
   useEffect(() => {
-    fetchStatus()
-  }, [])
+    fetchOverview()
+    fetchHistory(1, '', 'all', 'all')
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const refreshAll = () => {
+    fetchOverview()
+    fetchHistory(historyMeta.page, searchQuery, modelFilter, requesterFilter)
+  }
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault()
+    setSearchQuery(searchInput)
+    fetchHistory(1, searchInput, modelFilter, requesterFilter)
+  }
+
+  const handleModelChange = (val) => {
+    setModelFilter(val)
+    fetchHistory(1, searchQuery, val, requesterFilter)
+  }
+
+  const handleRequesterChange = (val) => {
+    setRequesterFilter(val)
+    fetchHistory(1, searchQuery, modelFilter, val)
+  }
+
+  const handleDeleteHistory = async (item) => {
+    if (!item?.id || !window.confirm('Hapus entri riwayat konsultasi AI ini?')) return
+    const token = getAuthToken()
+    setDeletingId(item.id)
+    try {
+      const res = await fetch(`${api}/admin/ai/history/${item.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err?.message || 'Gagal menghapus riwayat.')
+      }
+      if (selectedItem?.id === item.id) setSelectedItem(null)
+      await Promise.all([
+        fetchOverview(),
+        fetchHistory(historyMeta.page, searchQuery, modelFilter, requesterFilter),
+      ])
+    } catch (err) {
+      alert(err?.message || 'Gagal menghapus entri riwayat.')
+    } finally {
+      setDeletingId('')
+    }
+  }
+
+  const copyText = (text, key) => {
+    if (!text) return
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopiedField(key)
+      setTimeout(() => setCopiedField(''), 1800)
+    }).catch(() => {})
+  }
 
   if (loading) {
     return (
       <section className="admin-ai-gateway" style={{ padding: '2.5rem 5.5vw 5rem', maxWidth: '1440px', margin: '0 auto', boxSizing: 'border-box' }}>
-        <p className="section-copy">Memeriksa konektivitas dan status AI Gateway 9Router…</p>
+        <p className="section-copy">Memeriksa konektivitas, model, dan riwayat AI Gateway 9Router…</p>
       </section>
     )
   }
 
   const isOnline = data?.gatewayStatus === 'online'
+  const displayedItems = historyItems.length > 0 || historyMeta.total > 0 || searchQuery || modelFilter !== 'all' || requesterFilter !== 'all'
+    ? historyItems
+    : (data?.recentAnalyses || [])
+  const fromIdx = historyMeta.total === 0 ? 0 : (historyMeta.page - 1) * historyMeta.limit + 1
+  const toIdx = Math.min(historyMeta.page * historyMeta.limit, historyMeta.total)
 
   return (
     <section className="admin-ai-gateway" style={{ padding: '2.5rem 5.5vw 5rem', maxWidth: '1440px', margin: '0 auto', boxSizing: 'border-box' }}>
       <div className="form-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
-
         <div>
-          <h2>Monitoring AI Gateway (9Router & PKMATE)</h2>
-          <p className="section-copy">Pemantauan infrastruktur AI lokal, status koneksi 9Router, dan statistik penggunaan PKMATE.</p>
+          <h2>Monitoring &amp; Riwayat AI Gateway (9Router &amp; PKMATE)</h2>
+          <p className="section-copy">Pemantauan status gateway, statistik pemakaian model LLM, dan riwayat lengkap seluruh sesi konsultasi PKMATE.</p>
         </div>
         <button
+          type="button"
           className="button dark"
-          onClick={fetchStatus}
-          disabled={refreshing}
+          onClick={refreshAll}
+          disabled={refreshing || historyLoading}
           style={{ fontSize: '0.82rem', padding: '0.5rem 1rem' }}
         >
-          {refreshing ? 'Memeriksa…' : 'Segarkan Status'} <b>↻</b>
+          {refreshing || historyLoading ? 'Memperbarui…' : 'Segarkan Data'} <b>↻</b>
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem', marginTop: '1rem', marginBottom: '2rem' }}>
+      {errorMsg && (
+        <div style={{ marginBottom: '1rem', padding: '0.85rem 1rem', borderRadius: '12px', background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: '0.86rem', fontWeight: 600 }}>
+          {errorMsg}
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem', marginTop: '1rem', marginBottom: '1.75rem' }}>
         {/* Card 1: Status Gateway */}
         <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
           <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', marginBottom: '0.4rem' }}>Status 9Router Gateway</div>
@@ -620,10 +745,10 @@ function AIGatewayView() {
               height: '12px',
               borderRadius: '50%',
               background: isOnline ? '#10b981' : '#ef4444',
-              boxShadow: isOnline ? '0 0 10px rgba(16, 185, 129, 0.7)' : 'none'
+              boxShadow: isOnline ? '0 0 10px rgba(16, 185, 129, 0.7)' : 'none',
             }} />
             <span style={{ fontSize: '1.2rem', fontWeight: 700, color: isOnline ? '#059669' : '#dc2626' }}>
-              {isOnline ? 'Online & Terhubung' : 'Terputus (Offline)'}
+              {isOnline ? 'Online & Terhubung' : (data?.gatewayStatus || 'Terputus (Offline)')}
             </span>
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.6rem' }}>
@@ -638,19 +763,32 @@ function AIGatewayView() {
             {data?.activeModel || 'pkm-brainstorming'}
           </div>
           <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.6rem' }}>
-            Model Engine: <span style={{ color: '#0071e3', fontWeight: 600 }}>Claude Sonnet 4.6 / Gemini Flash</span>
+            Model Tersedia:{' '}
+            <span style={{ color: '#0071e3', fontWeight: 600 }}>
+              {data?.availableModels?.length ? data.availableModels.join(', ') : 'Claude Sonnet 4.6 / Gemini Flash'}
+            </span>
           </div>
         </div>
 
-        {/* Card 3: Total Konsultasi */}
+        {/* Card 3: Total Konsultasi & Breakdown Model */}
         <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '16px', padding: '1.25rem', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
           <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#64748b', textTransform: 'uppercase', marginBottom: '0.4rem' }}>Total Konsultasi PKMATE</div>
           <div style={{ fontSize: '1.75rem', fontWeight: 800, color: '#0071e3' }}>
-            {data?.totalAnalyses ?? 0}
+            {data?.totalAnalyses ?? historyMeta.total ?? 0}
           </div>
-          <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.2rem' }}>
-            Tersimpan di tabel <code>ai_analyses</code>
-          </div>
+          {data?.modelBreakdown?.length > 0 ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.5rem' }}>
+              {data.modelBreakdown.map((m) => (
+                <span key={m.modelName} style={{ background: '#f1f5f9', color: '#334155', padding: '0.15rem 0.5rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 600 }}>
+                  {m.modelName}: {m.count}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '0.2rem' }}>
+              Tersimpan di tabel <code>ai_analyses</code>
+            </div>
+          )}
         </div>
       </div>
 
@@ -659,7 +797,7 @@ function AIGatewayView() {
         <div>
           <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#fff' }}>Dashboard Internal 9Router (Port 20128)</h3>
           <p style={{ margin: '0.25rem 0 0 0', fontSize: '0.82rem', color: '#94a3b8' }}>
-            Kelola API key, pantau token usage, atur prioritas model (Tier 1-3), atau ganti provider LLM.
+            Kelola API key, pantau token usage, atur prioritas model (Tier 1-3), atau ganti provider LLM pada jaringan internal server.
           </p>
         </div>
         <a
@@ -673,41 +811,142 @@ function AIGatewayView() {
         </a>
       </div>
 
-      {/* Log Analisis Terbaru */}
+      {/* Riwayat Lengkap Konsultasi AI */}
       <div className="content-list">
-        <div className="form-heading">
-          <h2>Log Konsultasi AI Terakhir</h2>
-          <p className="section-copy">Daftar sesi konsultasi ide mahasiswa yang diproses oleh PKMATE.</p>
+        <div className="form-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '1rem', marginBottom: '1rem' }}>
+          <div>
+            <h2>Riwayat Konsultasi AI Gateway</h2>
+            <p className="section-copy">Klik salah satu baris atau tombol <strong>Detail</strong> untuk membaca pertanyaan penuh, jawaban lengkap AI, serta info pengirim.</p>
+          </div>
+          <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#475569' }}>
+            {historyMeta.total > 0 ? `Menampilkan ${fromIdx}–${toIdx} dari ${historyMeta.total} riwayat` : '0 riwayat ditemukan'}
+          </span>
         </div>
-        {(!data?.recentAnalyses || data.recentAnalyses.length === 0) ? (
-          <p className="section-copy">Belum ada riwayat aktivitas brainstorming.</p>
+
+        {/* Filter & Pencarian */}
+        <form onSubmit={handleSearchSubmit} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem', alignItems: 'center' }}>
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Cari ide, jawaban AI, nama/email pengguna, atau model..."
+            aria-label="Cari riwayat AI"
+            style={{ flex: '1 1 260px', minHeight: '2.5rem', marginTop: 0, padding: '0.5rem 0.85rem', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#fff' }}
+          />
+          <select
+            value={modelFilter}
+            onChange={(e) => handleModelChange(e.target.value)}
+            aria-label="Filter model AI"
+            style={{ width: 'auto', minWidth: '170px', minHeight: '2.5rem', marginTop: 0, padding: '0.5rem 2.2rem 0.5rem 0.8rem', borderRadius: '10px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+          >
+            <option value="all">Semua Model</option>
+            {historyMeta.models.map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+          <select
+            value={requesterFilter}
+            onChange={(e) => handleRequesterChange(e.target.value)}
+            aria-label="Filter tipe pengguna"
+            style={{ width: 'auto', minWidth: '160px', minHeight: '2.5rem', marginTop: 0, padding: '0.5rem 2.2rem 0.5rem 0.8rem', borderRadius: '10px', border: '1px solid #cbd5e1', backgroundColor: '#fff' }}
+          >
+            <option value="all">Semua Pengirim</option>
+            <option value="auth">Akun Terdaftar</option>
+            <option value="guest">Tamu (Publik)</option>
+          </select>
+          <button
+            type="submit"
+            className="button dark"
+            style={{ minHeight: '2.5rem', padding: '0.45rem 1rem', fontSize: '0.82rem' }}
+          >
+            Cari
+          </button>
+          {(searchQuery || modelFilter !== 'all' || requesterFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput('')
+                setSearchQuery('')
+                setModelFilter('all')
+                setRequesterFilter('all')
+                fetchHistory(1, '', 'all', 'all')
+              }}
+              style={{ minHeight: '2.5rem', padding: '0.45rem 0.9rem', borderRadius: '999px', border: '1px solid #cbd5e1', background: '#fff', color: '#334155', fontSize: '0.8rem', fontWeight: 600 }}
+            >
+              Reset
+            </button>
+          )}
+        </form>
+
+        {historyLoading && displayedItems.length === 0 ? (
+          <p className="section-copy">Memuat riwayat konsultasi AI…</p>
+        ) : displayedItems.length === 0 ? (
+          <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '2rem', textAlign: 'center', color: '#64748b' }}>
+            Tidak ada riwayat konsultasi AI yang cocok dengan filter saat ini.
+          </div>
         ) : (
-          <div style={{ overflowX: 'auto', background: '#fff', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
+          <div style={{ overflowX: 'auto', background: '#fff', borderRadius: '14px', border: '1px solid #e2e8f0', opacity: historyLoading ? 0.65 : 1, transition: 'opacity 0.15s ease' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' }}>
                   <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: '#475569' }}>Waktu</th>
+                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: '#475569' }}>Pengirim</th>
                   <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: '#475569' }}>Model</th>
                   <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: '#475569' }}>Pertanyaan / Ide</th>
                   <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: '#475569' }}>Ringkasan Hasil</th>
+                  <th style={{ padding: '0.75rem 1rem', fontWeight: 600, color: '#475569', textAlign: 'right' }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
-                {data.recentAnalyses.map((item, idx) => (
-                  <tr key={item.id || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                {displayedItems.map((item, idx) => (
+                  <tr
+                    key={item.id || idx}
+                    onClick={() => setSelectedItem(item)}
+                    style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}
+                  >
                     <td style={{ padding: '0.75rem 1rem', whiteSpace: 'nowrap', color: '#64748b' }}>
                       {item.createdAt ? new Date(item.createdAt).toLocaleString('id-ID') : '-'}
                     </td>
-                    <td style={{ padding: '0.75rem 1rem' }}>
-                      <span style={{ background: '#e0e7ff', color: '#4338ca', padding: '0.15rem 0.45rem', borderRadius: '6px', fontSize: '0.74rem', fontWeight: 600 }}>
+                    <td style={{ padding: '0.75rem 1rem', whiteSpace: 'nowrap' }}>
+                      <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.userName || (item.requestedBy ? 'Pengguna Terdaftar' : 'Tamu (Publik)')}</div>
+                      {item.userEmail && <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{item.userEmail}</div>}
+                    </td>
+                    <td style={{ padding: '0.75rem 1rem', whiteSpace: 'nowrap' }}>
+                      <span style={{
+                        background: item.modelName === 'fallback-local-rule-engine' ? '#fef3c7' : '#e0e7ff',
+                        color: item.modelName === 'fallback-local-rule-engine' ? '#92400e' : '#4338ca',
+                        padding: '0.2rem 0.5rem',
+                        borderRadius: '6px',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                      }}>
                         {item.modelName || '9router'}
                       </span>
                     </td>
-                    <td style={{ padding: '0.75rem 1rem', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#1e293b' }}>
+                    <td style={{ padding: '0.75rem 1rem', maxWidth: '260px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#1e293b' }}>
                       {item.inputText}
                     </td>
-                    <td style={{ padding: '0.75rem 1rem', maxWidth: '320px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#475569' }}>
+                    <td style={{ padding: '0.75rem 1rem', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#475569' }}>
                       {item.outputText?.replace(/#/g, '')}
+                    </td>
+                    <td style={{ padding: '0.75rem 1rem', whiteSpace: 'nowrap', textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedItem(item)}
+                          style={{ padding: '0.3rem 0.65rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', fontSize: '0.76rem', fontWeight: 600 }}
+                        >
+                          Detail
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingId === item.id}
+                          onClick={() => handleDeleteHistory(item)}
+                          style={{ padding: '0.3rem 0.65rem', borderRadius: '8px', border: '1px solid #fecaca', background: '#fff5f5', color: '#b91c1c', fontSize: '0.76rem', fontWeight: 600 }}
+                        >
+                          {deletingId === item.id ? '…' : 'Hapus'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -715,7 +954,152 @@ function AIGatewayView() {
             </table>
           </div>
         )}
+
+        {/* Pagination */}
+        {historyMeta.totalPages > 1 && (
+          <nav className="admin-pager" aria-label="Halaman riwayat AI" style={{ marginTop: '1rem' }}>
+            <span className="admin-pager-info">Halaman {historyMeta.page} dari {historyMeta.totalPages} ({historyMeta.total} total)</span>
+            <div className="admin-pager-buttons">
+              <button
+                type="button"
+                disabled={historyMeta.page <= 1 || historyLoading}
+                onClick={() => fetchHistory(historyMeta.page - 1, searchQuery, modelFilter, requesterFilter)}
+                aria-label="Halaman sebelumnya"
+              >
+                ‹
+              </button>
+              {Array.from({ length: historyMeta.totalPages }, (_, i) => i + 1)
+                .filter((p) => p === 1 || p === historyMeta.totalPages || Math.abs(p - historyMeta.page) <= 1)
+                .map((p, idx, arr) => {
+                  const prev = arr[idx - 1]
+                  return (
+                    <span key={p} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                      {prev && p - prev > 1 && <span className="admin-pager-gap">...</span>}
+                      <button
+                        type="button"
+                        className={p === historyMeta.page ? 'active' : ''}
+                        disabled={historyLoading}
+                        onClick={() => fetchHistory(p, searchQuery, modelFilter, requesterFilter)}
+                      >
+                        {p}
+                      </button>
+                    </span>
+                  )
+                })}
+              <button
+                type="button"
+                disabled={historyMeta.page >= historyMeta.totalPages || historyLoading}
+                onClick={() => fetchHistory(historyMeta.page + 1, searchQuery, modelFilter, requesterFilter)}
+                aria-label="Halaman berikutnya"
+              >
+                ›
+              </button>
+            </div>
+          </nav>
+        )}
       </div>
+
+      {/* Modal Detail Riwayat Konsultasi AI */}
+      {selectedItem && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setSelectedItem(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15, 23, 42, 0.58)', backdropFilter: 'blur(6px)', display: 'grid', placeItems: 'center', padding: '1rem' }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ai-history-detail-title"
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: 'min(100%, 780px)', maxHeight: '88vh', overflowY: 'auto', background: '#fff', borderRadius: '20px', padding: '1.5rem', boxShadow: '0 24px 60px rgba(15, 23, 42, 0.28)', border: '1px solid #e2e8f0' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1rem' }}>
+              <div>
+                <p className="eyebrow" style={{ marginBottom: '0.35rem' }}>DETAIL LOG AI GATEWAY</p>
+                <h3 id="ai-history-detail-title" style={{ margin: 0, fontSize: '1.2rem', color: '#0f172a' }}>
+                  Riwayat Konsultasi PKMATE
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedItem(null)}
+                aria-label="Tutup detail"
+                style={{ width: '2.2rem', height: '2.2rem', borderRadius: '50%', border: '1px solid #e2e8f0', background: '#f8fafc', color: '#334155', fontSize: '1.15rem', fontWeight: 700 }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem', padding: '0.85rem 1rem', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', marginBottom: '1.15rem', fontSize: '0.82rem' }}>
+              <div>
+                <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 600, textTransform: 'uppercase' }}>Waktu</div>
+                <div style={{ fontWeight: 600, color: '#0f172a' }}>{selectedItem.createdAt ? new Date(selectedItem.createdAt).toLocaleString('id-ID') : '-'}</div>
+              </div>
+              <div>
+                <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 600, textTransform: 'uppercase' }}>Pengirim</div>
+                <div style={{ fontWeight: 600, color: '#0f172a' }}>{selectedItem.userName || 'Tamu (Publik)'}</div>
+                {selectedItem.userEmail && <div style={{ color: '#64748b', fontSize: '0.74rem' }}>{selectedItem.userEmail}</div>}
+              </div>
+              <div>
+                <div style={{ color: '#64748b', fontSize: '0.72rem', fontWeight: 600, textTransform: 'uppercase' }}>Model &amp; Tipe</div>
+                <div style={{ fontWeight: 600, color: '#4338ca' }}>{selectedItem.modelName || '9router'}</div>
+                <div style={{ color: '#64748b', fontSize: '0.74rem' }}>{selectedItem.analysisType || 'brainstorm'}</div>
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '1.15rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                <strong style={{ fontSize: '0.85rem', color: '#123b66' }}>Pertanyaan / Prompt Pengguna</strong>
+                <button
+                  type="button"
+                  onClick={() => copyText(selectedItem.inputText, 'input')}
+                  style={{ padding: '0.22rem 0.6rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.74rem', fontWeight: 600 }}
+                >
+                  {copiedField === 'input' ? 'Tersalin!' : 'Salin Prompt'}
+                </button>
+              </div>
+              <div style={{ padding: '0.9rem 1rem', borderRadius: '12px', background: '#f1f5f9', color: '#0f172a', fontSize: '0.88rem', lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                {selectedItem.inputText || '-'}
+              </div>
+            </div>
+
+            <div style={{ marginBottom: '1.25rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+                <strong style={{ fontSize: '0.85rem', color: '#123b66' }}>Jawaban Lengkap AI</strong>
+                <button
+                  type="button"
+                  onClick={() => copyText(selectedItem.outputText, 'output')}
+                  style={{ padding: '0.22rem 0.6rem', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '0.74rem', fontWeight: 600 }}
+                >
+                  {copiedField === 'output' ? 'Tersalin!' : 'Salin Jawaban'}
+                </button>
+              </div>
+              <div style={{ padding: '0.95rem 1rem', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', color: '#1e293b', fontSize: '0.86rem', lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '38vh', overflowY: 'auto' }}>
+                {selectedItem.outputText || '-'}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={deletingId === selectedItem.id}
+                onClick={() => handleDeleteHistory(selectedItem)}
+                style={{ padding: '0.55rem 1rem', borderRadius: '999px', border: '1px solid #fecaca', background: '#fef2f2', color: '#b91c1c', fontSize: '0.82rem', fontWeight: 600 }}
+              >
+                {deletingId === selectedItem.id ? 'Menghapus…' : 'Hapus Riwayat Ini'}
+              </button>
+              <button
+                type="button"
+                className="button dark"
+                onClick={() => setSelectedItem(null)}
+                style={{ fontSize: '0.84rem', padding: '0.55rem 1.25rem' }}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   )
 }

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -443,6 +444,78 @@ func (h AIHandler) GetStatus(c *gin.Context) {
 	})
 }
 
+type AdminAnalysisItem struct {
+	ID              string    `json:"id"`
+	RequestedBy     *string   `json:"requestedBy"`
+	UserName        string    `json:"userName"`
+	UserEmail       string    `json:"userEmail"`
+	ProposalID      *string   `json:"proposalId"`
+	AnalysisType    string    `json:"analysisType"`
+	InputText       string    `json:"inputText"`
+	OutputText      string    `json:"outputText"`
+	ConfidenceScore *float64  `json:"confidenceScore"`
+	ModelName       string    `json:"modelName"`
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
+type ModelUsageStat struct {
+	ModelName string `json:"modelName"`
+	Count     int64  `json:"count"`
+}
+
+func (h AIHandler) enrichAnalyses(rows []models.AIAnalysis) []AdminAnalysisItem {
+	userIDs := make([]string, 0, len(rows))
+	seen := make(map[string]bool)
+	for _, r := range rows {
+		if r.RequestedBy != nil && *r.RequestedBy != "" && !seen[*r.RequestedBy] {
+			seen[*r.RequestedBy] = true
+			userIDs = append(userIDs, *r.RequestedBy)
+		}
+	}
+
+	userMap := make(map[string]models.User, len(userIDs))
+	if len(userIDs) > 0 {
+		var users []models.User
+		if err := h.DB.Select("id, full_name, email").Where("id IN ?", userIDs).Find(&users).Error; err == nil {
+			for _, u := range users {
+				userMap[u.ID] = u
+			}
+		}
+	}
+
+	out := make([]AdminAnalysisItem, 0, len(rows))
+	for _, r := range rows {
+		name := "Tamu (Publik)"
+		email := ""
+		if r.RequestedBy != nil && *r.RequestedBy != "" {
+			if u, ok := userMap[*r.RequestedBy]; ok {
+				if u.FullName != "" {
+					name = u.FullName
+				} else {
+					name = "Pengguna Terdaftar"
+				}
+				email = u.Email
+			} else {
+				name = "Pengguna Terdaftar"
+			}
+		}
+		out = append(out, AdminAnalysisItem{
+			ID:              r.ID,
+			RequestedBy:     r.RequestedBy,
+			UserName:        name,
+			UserEmail:       email,
+			ProposalID:      r.ProposalID,
+			AnalysisType:    r.AnalysisType,
+			InputText:       r.InputText,
+			OutputText:      r.OutputText,
+			ConfidenceScore: r.ConfidenceScore,
+			ModelName:       r.ModelName,
+			CreatedAt:       r.CreatedAt,
+		})
+	}
+	return out
+}
+
 // AdminOverview menyediakan data status 9Router dan audit analitik AI untuk Admin
 func (h AIHandler) AdminOverview(c *gin.Context) {
 	gatewayURL := config.Env("AI_GATEWAY_URL", "http://9router:20128/v1")
@@ -457,31 +530,151 @@ func (h AIHandler) AdminOverview(c *gin.Context) {
 
 	status := "online"
 	statusCode := 200
+	availableModels := make([]string, 0)
 	resp, err := client.Do(req)
 	if err != nil {
 		status = "offline"
 		statusCode = 503
 	} else {
-		resp.Body.Close()
+		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
 			status = fmt.Sprintf("unhealthy (status %d)", resp.StatusCode)
+		} else if bodyBytes, rErr := io.ReadAll(resp.Body); rErr == nil {
+			var modelsResp struct {
+				Data []struct {
+					ID string `json:"id"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(bodyBytes, &modelsResp) == nil {
+				for _, m := range modelsResp.Data {
+					if m.ID != "" {
+						availableModels = append(availableModels, m.ID)
+					}
+				}
+			}
 		}
 	}
 
 	var total int64
 	h.DB.Model(&models.AIAnalysis{}).Count(&total)
 
+	var modelBreakdown []ModelUsageStat
+	h.DB.Model(&models.AIAnalysis{}).
+		Select("COALESCE(NULLIF(model_name, ''), 'unknown') AS model_name, COUNT(*) AS count").
+		Group("model_name").
+		Order("count DESC").
+		Scan(&modelBreakdown)
+
 	var recent []models.AIAnalysis
 	h.DB.Order("created_at desc").Limit(15).Find(&recent)
 
 	c.JSON(http.StatusOK, gin.H{
-		"gatewayStatus":  status,
-		"gatewayCode":    statusCode,
-		"gatewayUrl":     gatewayURL,
-		"activeModel":    preferredModel,
-		"totalAnalyses":  total,
-		"recentAnalyses": recent,
+		"gatewayStatus":   status,
+		"gatewayCode":     statusCode,
+		"gatewayUrl":      gatewayURL,
+		"activeModel":     preferredModel,
+		"availableModels": availableModels,
+		"modelBreakdown":  modelBreakdown,
+		"totalAnalyses":   total,
+		"recentAnalyses":  h.enrichAnalyses(recent),
 	})
+}
+
+// AdminHistory mengembalikan seluruh riwayat konsultasi AI secara paginated dengan filter & pencarian
+func (h AIHandler) AdminHistory(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "15"))
+	if limit < 1 {
+		limit = 15
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	search := strings.TrimSpace(c.Query("q"))
+	modelFilter := strings.TrimSpace(c.Query("model"))
+	requesterFilter := strings.TrimSpace(c.Query("requester"))
+
+	query := h.DB.Model(&models.AIAnalysis{})
+	if search != "" {
+		like := "%" + search + "%"
+		query = query.Where(
+			"input_text ILIKE ? OR output_text ILIKE ? OR model_name ILIKE ? OR EXISTS (SELECT 1 FROM users u WHERE u.id = ai_analyses.requested_by AND (u.full_name ILIKE ? OR u.email ILIKE ?))",
+			like, like, like, like, like,
+		)
+	}
+	if modelFilter != "" && modelFilter != "all" {
+		if modelFilter == "unknown" {
+			query = query.Where("model_name = '' OR model_name IS NULL")
+		} else {
+			query = query.Where("model_name = ?", modelFilter)
+		}
+	}
+	if requesterFilter == "auth" {
+		query = query.Where("requested_by IS NOT NULL")
+	} else if requesterFilter == "guest" {
+		query = query.Where("requested_by IS NULL")
+	}
+
+	var total int64
+	if err := query.Count(&total).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal menghitung total riwayat AI"})
+		return
+	}
+
+	totalPages := int((total + int64(limit) - 1) / int64(limit))
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+	offset := (page - 1) * limit
+
+	var rows []models.AIAnalysis
+	if err := query.Order("created_at desc").Offset(offset).Limit(limit).Find(&rows).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal memuat riwayat konsultasi AI"})
+		return
+	}
+
+	var distinctModels []string
+	h.DB.Model(&models.AIAnalysis{}).
+		Select("DISTINCT COALESCE(NULLIF(model_name, ''), 'unknown') AS m").
+		Order("m ASC").
+		Scan(&distinctModels)
+
+	c.JSON(http.StatusOK, gin.H{
+		"data":       h.enrichAnalyses(rows),
+		"total":      total,
+		"page":       page,
+		"limit":      limit,
+		"totalPages": totalPages,
+		"models":     distinctModels,
+	})
+}
+
+// AdminDeleteHistory menghapus satu entri riwayat konsultasi AI berdasarkan ID
+func (h AIHandler) AdminDeleteHistory(c *gin.Context) {
+	id := strings.TrimSpace(c.Param("id"))
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "ID riwayat tidak valid"})
+		return
+	}
+
+	res := h.DB.Where("id = ?", id).Delete(&models.AIAnalysis{})
+	if res.Error != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "Gagal menghapus riwayat AI"})
+		return
+	}
+	if res.RowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"message": "Riwayat AI tidak ditemukan"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Entri riwayat AI berhasil dihapus"})
 }
 
 

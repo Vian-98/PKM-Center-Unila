@@ -200,6 +200,8 @@ func main() {
 	admin.GET("/contact", contact.Get)
 	admin.PUT("/contact", contact.Update)
 	admin.GET("/ai/overview", ai.AdminOverview)
+	admin.GET("/ai/history", ai.AdminHistory)
+	admin.DELETE("/ai/history/:id", ai.AdminDeleteHistory)
 	admin.GET("/reviewers", idea.AdminListReviewers)
 	admin.PUT("/reviewers/:id/fields", idea.AdminSetReviewerFields)
 	admin.GET("/periods", periods.List)
