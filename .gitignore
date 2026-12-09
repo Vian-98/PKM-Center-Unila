@@ -13,3 +13,9 @@ backend/uploads/
 *.sqlite-wal
 *.sqlite-shm
 .9router/
+
+# Real student data & document backups (PII / KTM - never commit!)
+backups/
+*.sql
+*.dump
+*.tar.gz
