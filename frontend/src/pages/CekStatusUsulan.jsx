@@ -802,10 +802,10 @@ export function CekStatusUsulan({ user }) {
                       className="track-action-btn"
                       style={{ background: '#fef2f2', borderColor: '#fca5a5', color: '#b91c1c', fontWeight: 700 }}
                       onClick={() => setSelectedAiProposal(item)}
-                      title="Lihat laporan pengecekan format AI resmi dari penilai"
+                      title="Periksa naskah terbaru"
                     >
                       <Sparkles size={14} color="#dc2626" />
-                      <span>Laporan Format AI ({item.schemeCode === 'PKM-KC' ? 5 : 11} Temuan)</span>
+                      <span>Periksa format AI</span>
                     </button>
                     {user?.role === 'mahasiswa' && (
                       <a
@@ -860,8 +860,8 @@ export function CekStatusUsulan({ user }) {
             <div style={{ flex: 1, overflowY: 'auto' }}>
               <AIFormatDetector
                 assignment={{
-                  id: selectedAiProposal.proposalId || 'rev-02',
-                  schemeCode: selectedAiProposal.schemeCode || 'PKM-RE',
+                  id: selectedAiProposal.proposalId,
+                  schemeCode: selectedAiProposal.schemeCode,
                   proposalTitle: selectedAiProposal.title,
                 }}
                 showTopControls={true}

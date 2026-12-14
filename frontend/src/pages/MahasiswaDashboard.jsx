@@ -821,7 +821,7 @@ export function MahasiswaDashboard({ user }) {
               {proposal.status === 'revision' && (
                 <div className="student-message-box" style={{ borderLeftColor: '#f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
                   <div>
-                    <strong>Usulan Memerlukan Revisi Format:</strong> Terdeteksi ketidaksesuaian format pedoman Belmawa (spasi paragraf, keterangan gambar/tabel, atau istilah asing).
+                    <strong>Usulan perlu direvisi.</strong> Lihat catatan reviewer dan periksa kembali naskah.
                   </div>
                   <button
                     type="button"
@@ -829,7 +829,7 @@ export function MahasiswaDashboard({ user }) {
                     style={{ background: '#dc2626', borderColor: '#dc2626', fontSize: '0.8rem', padding: '0.4rem 0.85rem' }}
                     onClick={() => setShowAiAuditModal(true)}
                   >
-                    <span>Buka Rincian Kesalahan AI &rarr;</span>
+                    <span>Periksa format AI &rarr;</span>
                   </button>
                 </div>
               )}
@@ -920,8 +920,8 @@ export function MahasiswaDashboard({ user }) {
             <div style={{ flex: 1, overflowY: 'auto' }}>
               <AIFormatDetector
                 assignment={{
-                  id: proposal?.id || 'rev-02',
-                  schemeCode: proposal?.schemeCode || 'PKM-RE',
+                  id: proposal?.id,
+                  schemeCode: proposal?.schemeCode,
                   proposalTitle: proposal?.title || 'Laporan PKM-RE Unila',
                 }}
                 showTopControls={true}

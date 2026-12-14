@@ -32,7 +32,6 @@ import {
 import { AIFormatDetector } from '../components/AIFormatDetector'
 import { ReviewerIdeaSelection } from '../components/ReviewerIdeaSelection'
 import { IDEA_SELECTION_ENABLED } from '../lib/features'
-import { presetReportsMap } from '../lib/aiFormatCheckerData'
 
 export function ReviewerDashboard({ user, onSwitchRole }) {
   // Pemeriksaan hak akses: hanya akun berstatus reviewer atau admin yang dapat mengakses
@@ -263,7 +262,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
   }, [scoringModal.scores, scoringModal.criteria, scoringModal.isOpen])
 
   // Buka Form Scoring untuk Penugasan tertentu (memulihkan nilai tersimpan jika ada)
-  const openScoringForm = async (assignment) => {
+  const openScoringForm = async (assignment, notes = "") => {
     // Kriteria rubrik dan nilai tersimpan diambil dari backend agar id kriteria cocok dengan database
     let criteria = defaultReviewCriteria
     let saved = { scores: [], review: null }
@@ -290,7 +289,7 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
       criteria,
       scores: initialScores,
       strengths: review.strengths || '',
-      weaknesses: review.weaknesses || '',
+      weaknesses: [review.weaknesses, notes].filter(Boolean).join('\n'),
       comments: review.comments || '',
       recommendation: review.recommendation || 'accepted',
       reviewStatus: review.reviewStatus || 'draft',
@@ -497,50 +496,6 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
       reviewStatus: targetAssignment.reviewStatus || 'draft',
     })
   }
-
-  // Terapkan Seluruh Temuan AI Format Detector ke Form Scoring & Lembar Keputusan
-  const handleApplyAIToScoring = useCallback((report) => {
-    const targetAssignment = docModal.assignment || assignments[0]
-    if (!targetAssignment) return
-
-    const initialScores = {}
-    defaultReviewCriteria.forEach(c => {
-      const savedScore = targetAssignment.savedScores?.[c.id]
-      let defaultVal = savedScore?.score ?? (targetAssignment.totalScore ? Math.round(targetAssignment.totalScore) : 80)
-      let defaultComment = savedScore?.comment ?? ''
-
-      // Kriteria Format & Administrasi (Kriteria 1)
-      if (c.id === 1 || c.name.toLowerCase().includes('format')) {
-        defaultVal = report.complianceScore || 74
-        defaultComment = `Catatan AI Format: Terdeteksi ${report.summaryStats?.totalErrors || 11} kesalahan format penulisan Belmawa (${report.ringkasanUtama?.map(r => r.title).join('; ') || 'spasi teks, keterangan tabel/gambar, dan kelengkapan daftar isi'}).`
-      }
-
-      initialScores[c.id] = {
-        score: defaultVal,
-        comment: defaultComment,
-      }
-    })
-
-    const formatWeaknessesList = [
-      'Temuan Audit Format AI (Pedoman Belmawa):',
-      ...(report.ringkasanUtama?.map(r => `- ${r.title} (${r.detailCount} titik detail)`) || []),
-      '',
-      'Saran Istilah Asing & Tipografi AI:',
-      ...(report.saranPerbaikan?.slice(0, 5).map(s => `- ${s}`) || []),
-    ].join('\n')
-
-    setScoringModal({
-      isOpen: true,
-      assignment: targetAssignment,
-      criteria: defaultReviewCriteria,
-      scores: initialScores,
-      strengths: targetAssignment.strengths || (targetAssignment.status === 'completed' ? 'Gagasan sangat inovatif dan metodologi pengujian terencana baik.' : ''),
-      weaknesses: formatWeaknessesList,
-      comments: targetAssignment.comments || 'Wajib melakukan revisi format sesuai catatan AI Belmawa sebelum naskah final diunggah ke SIMBELMAWA.',
-      recommendation: (report.complianceScore || 74) < 80 ? 'revision' : (targetAssignment.recommendation || 'funded'),
-      reviewStatus: targetAssignment.reviewStatus || 'draft',
-    })
-  }, [docModal.assignment, assignments])
 
   const filteredAssignments = useMemo(() => {
     return assignments.filter(a => {
@@ -1355,9 +1310,10 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                   <div className="ai-workspace-split-report">
                     <AIFormatDetector
                       assignment={docModal.assignment}
-                      documentInfo={docModal.details}
+                      report={docModal.formatReport}
+                    onReport={formatReport => setDocModal(prev => ({ ...prev, formatReport }))}
                       onJumpToPage={handleJumpToPage}
-                      onApplyToScoring={handleApplyAIToScoring}
+                      onApplyToScoring={notes => openScoringForm(docModal.assignment, notes)}
                       isSplitView={true}
                       onToggleSplitView={() => setDocModal(prev => ({ ...prev, isSplitView: false }))}
                     />
@@ -1368,12 +1324,13 @@ export function ReviewerDashboard({ user, onSwitchRole }) {
                 <div style={{ flex: 1, height: '100%', overflowY: 'auto', background: '#fbfbfc' }}>
                   <AIFormatDetector
                     assignment={docModal.assignment}
-                    documentInfo={docModal.details}
+                    report={docModal.formatReport}
+                    onReport={formatReport => setDocModal(prev => ({ ...prev, formatReport }))}
                     onJumpToPage={(pageNum) => {
                       handleJumpToPage(pageNum)
                       setDocModal(prev => ({ ...prev, isSplitView: true }))
                     }}
-                    onApplyToScoring={handleApplyAIToScoring}
+                    onApplyToScoring={notes => openScoringForm(docModal.assignment, notes)}
                     isSplitView={false}
                     onToggleSplitView={() => setDocModal(prev => ({ ...prev, isSplitView: true }))}
                   />
